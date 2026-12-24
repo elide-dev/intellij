@@ -1,0 +1,97 @@
+/// Java compiler settings, Error Prone and NullAway, and bindings generated from C headers.
+///
+/// ```
+/// import "elide:java.pkl" as Java
+///
+/// local checks = new Java.ErrorProne { enabled = true; checks { ["DeadException"] = "ERROR" } }
+///
+/// jvm { java { compiler { errorProne = checks } } }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.java
+
+import "dependencies.pkl" as deps
+
+/// Which Java compiler a build runs: Elide's own (`embedded`), or the `javac` of a JDK (`external`).
+typealias JavaCompilerMode = "embedded" | "external" | String
+
+/// Settings of `jvm.java.compiler`.
+class JavaCompiler {
+  /// Compiler the build runs.
+  mode: JavaCompilerMode = "embedded"
+
+  /// Extra flags to pass to the Java compiler.
+  flags: Listing<String> = new {}
+
+  /// Error Prone analysis of every Java compilation, `elide build` and `elide check` alike.
+  errorProne: ErrorProne = new {}
+
+  /// Recompile only the Java sources a change affects; configurations that rule it out compile fully.
+  incremental: Boolean = true
+}
+
+/// Severity of one Error Prone check: `OFF` disables it, `WARN` reports it, `ERROR` fails the build.
+typealias ErrorProneSeverity = "OFF" | "WARN" | "ERROR"
+
+/// Error Prone, run as a javac plugin; resolved from Maven like an annotation processor.
+class ErrorProne {
+  /// Run Error Prone (and NullAway, when enabled) with javac.
+  enabled: Boolean = false
+
+  /// Error Prone version; Elide's tested default when unset.
+  version: String(!isEmpty)?
+
+  /// Severity overrides, keyed by check name (`DeadException`, `NullAway`).
+  checks: Mapping<String(!isEmpty), ErrorProneSeverity> = new {}
+
+  /// Maven coordinates (`group:artifact:version`) of Error Prone plugins holding extra checks.
+  plugins: Listing<deps.MavenCoordinate> = new {}
+
+  /// Extra Error Prone flags, such as `-XepDisableWarningsInGeneratedCode`.
+  flags: Listing<String> = new {}
+
+  /// NullAway, Error Prone's nullness checker.
+  nullaway: NullAway = new {}
+}
+
+/// NullAway settings; NullAway runs only when Error Prone does.
+class NullAway {
+  /// Add NullAway to Error Prone's checks.
+  enabled: Boolean = false
+
+  /// NullAway version; Elide's tested default when unset.
+  version: String(!isEmpty)?
+
+  /// Packages NullAway treats as annotated; when empty, only `@NullMarked` code is checked.
+  annotatedPackages: Listing<String> = new {}
+
+  /// Other NullAway options, passed as `-XepOpt:NullAway:<name>=<value>`.
+  options: Mapping<String(!isEmpty), String> = new {}
+}
+
+/// Java settings. It has no properties; [JavaCompiler] configures compilation.
+class JavaSettings {}
+
+/// A named group of C headers compiled as Java FFM bindings.
+class JavaNativeBinding {
+  /// Header paths or globs, relative to the declaring project.
+  headers: Listing<String>(!isEmpty)
+
+  /// Package for generated Java types.
+  packageName: String
+
+  /// Class exposing the header's functions and constants.
+  headerClassName: String
+
+  /// Header search directories, relative to the declaring project.
+  includeDirs: Listing<String> = new {}
+
+  /// Preprocessor definitions passed to clang.
+  defines: Listing<String> = new {}
+
+  /// Libraries looked up by the generated bindings at runtime.
+  libraries: Listing<String> = new {}
+
+  /// Load libraries through System.loadLibrary at runtime.
+  useSystemLoadLibrary: Boolean = false
+}

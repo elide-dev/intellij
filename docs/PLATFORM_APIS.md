@@ -36,6 +36,12 @@ Every usage is reported by `./gradlew verifyPlugin` under
 | `ExternalSystemBuildEvent` (constructor) | `ElideTaskManager.executeTasks` | Carrying the build events decoded from the CLI's progress log to the run's build view, which is the notification type the platform's own task multicaster unwraps |
 | `ExternalSystemExecutionConsoleManager.getCustomExecutionFilters` | `ElideExecutionConsoleManager`, `ElideTestsExecutionConsoleManager` | Installing `ElideSourceLinkFilter` in every console of an Elide run — the run's own, and the one the build tree shows beside each node — which is the only route the platform offers for filtering the latter, since it takes its filters from the build descriptor the run's console manager fills in |
 
+## Third-party APIs
+
+| API | Used by | Used for |
+|---|---|---|
+| LSP4IJ DAP (experimental): `DebugAdapterDescriptorFactory`, `DebugAdapterDescriptor` (`startServer`, `getServerReadyConfig`, `getDapParameters`), `ServerReadyConfig`, `DAPRunConfiguration`, `DebugMode`, the `com.redhat.devtools.lsp4ij.debugAdapterServer` extension point | `ElideDapDescriptorFactory`, `ElideDapDescriptor`, `ElideDapGuestDebugger` (`plugin-lsp4ij.xml`) | Debugging JavaScript, TypeScript and Python run by `elide run --debugger=dap`; LSP4IJ 0.31.1 is an optional dependency, and its DAP API is marked experimental |
+
 ## Deprecated APIs
 
 | API | Used by | Used for |

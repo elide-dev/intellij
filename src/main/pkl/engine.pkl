@@ -1,4 +1,12 @@
-/// Describes the runtime engine configurations for an Elide project.
+/// Engine settings: how many application contexts a server starts.
+///
+/// ```
+/// import "elide:engine.pkl" as Engine
+///
+/// local perCore = new Engine.ContextSettings { spawn = "auto"; reserve = 2 }
+///
+/// engine { contexts = perCore }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.engine
 
@@ -23,7 +31,7 @@ class ContextSettings {
   max: Int(isPositive)?
 }
 
-/// Configures the execution engine used by Elide when running this project.
+/// Settings of the `engine` block.
 class EngineSettings {
   /// Context lifecycle strategy.
   topology: ContextTopology = "prespawn"

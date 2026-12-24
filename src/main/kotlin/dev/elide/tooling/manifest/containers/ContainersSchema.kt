@@ -11,71 +11,71 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Describes a container image output.
+ * A container image holding a JAR with its runtime dependencies, or a native executable.
  */
 @Serializable
 @SerialName("elide.containers.ContainerImage")
 public data class ContainerImage(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
-   * Target image coordinate.
+   * Coordinate the image is built as; absent takes the project's name, else its directory's.
    */
   public val image: String? = null,
   /**
-   * Base image to use for this container image.
+   * Image to build on; absent takes a Java 21 base for a JAR and a static base for a native executable.
    */
   public val base: String? = null,
   /**
-   * Tags to apply to the container image.
+   * Additional tags of the image.
    */
   public val tags: List<String> = emptyList(),
   /**
-   * Output mode for the container image. Defaults to `"daemon"`.
+   * Where the image goes.
    */
   public val output: ContainerOutputMode = ContainerOutputMode.Daemon,
   /**
-   * Container image format. Defaults to `"docker"`.
+   * Manifest format the image is written in.
    */
   public val format: ContainerFormat = ContainerFormat.Docker,
   /**
-   * Artifacts to include in this container image.
+   * The one artifact the image runs: a `Jvm.Jar` or a `NativeImage.NativeImage`.
    */
   public val from: List<String> = emptyList(),
 ) : Artifact
 
 /**
- * Image coordinate string.
+ * Coordinate of an image, tag included or not: `my-app` or `eclipse-temurin:25-jre`.
  */
 public typealias ContainerImageCoordinate = String
 
 /**
- * Container info without versioning.
+ * Coordinate of an image without a tag or digest: `ghcr.io/example/my-app`.
  */
 public typealias ContainerCoordinate = String
 
 /**
- * Validation for compliant container image tags.
+ * Tag of an image, such as `latest` or `1.4.2`.
  */
 public typealias ContainerTag = String
 
 /**
- * Container coordinate qualified with versioning.
+ * Coordinate of an image with its tag or digest: `ghcr.io/example/my-app:1.4.2`.
  */
 public typealias QualifiedContainerCoordinate = String
 
 /**
- * Cryptographic fingerprint for a container image.
+ * Digest of an image, such as `sha256:…`.
  */
 public typealias ContainerHash = String
 
 /**
- * Output mode for container images.
+ * Where a built image goes.
  *
- * - `"daemon"`: Publish to the local Docker daemon.
- * - `"tarball"`: Write to a local tarball that can be imported manually into Docker.
+ * - `"daemon"`: loaded into the local Docker daemon.
+ * - `"tarball"`: written to a tarball `docker load` reads.
  */
 @Serializable
 @SerialName("elide.containers.ContainerOutputMode")
@@ -87,7 +87,7 @@ public enum class ContainerOutputMode {
 }
 
 /**
- * Container image format.
+ * Manifest format of an image.
  *
  * - `"oci"`: Open Container Initiative (OCI) image format.
  * - `"docker"`: Docker image format (Docker Image Manifest V2).

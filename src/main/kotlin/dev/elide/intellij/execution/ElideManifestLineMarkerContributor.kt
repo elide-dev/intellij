@@ -18,6 +18,11 @@ import com.intellij.execution.lineMarker.ExecutorAction
 import com.intellij.execution.lineMarker.RunLineMarkerContributor
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import dev.elide.intellij.Constants
+import dev.elide.intellij.execution.dap.ElideGuestDebugger
+import dev.elide.intellij.ui.ElideNotifications
 import com.intellij.psi.PsiElement
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.firstLeaf
@@ -78,7 +83,27 @@ class ElideManifestLineMarkerContributor : RunLineMarkerContributor() {
     if (listingElement.propertyName.text != "entrypoint") return null
     if (listingElement.parent !is PklModuleMemberList) return null
 
+    // a JavaScript, TypeScript or Python entrypoint can also be debugged over DAP
+    val path = (anchor as? PklStringLiteral)?.text?.trim('"')
+    if (path != null && path.substringAfterLast('.', "") in ElideGuestDebugger.EXTENSIONS) {
+      return Info(AllIcons.Actions.Execute, ExecutorAction.getActions(0) + GuestDebugAction(path)) { null }
+    }
+
     return withExecutorActions(AllIcons.Actions.Execute)
+  }
+
+  /** Debugs the guest entrypoint at [path], relative to the manifest, through the first registered guest debugger. */
+  private class GuestDebugAction(private val path: String) :
+    AnAction(Constants.Strings["execution.guestDebug.action", path], null, AllIcons.Actions.StartDebugger) {
+    override fun actionPerformed(e: AnActionEvent) {
+      val project = e.project ?: return
+      val manifest = e.getData(CommonDataKeys.PSI_FILE)?.virtualFile ?: return
+      val root = manifest.parent ?: return
+      val file = root.findFileByRelativePath(path.removePrefix("./")) ?: return
+      val debugger = ElideGuestDebugger.EP_NAME.extensionList.firstOrNull()
+        ?: return ElideNotifications.notifyDapClientMissing(project)
+      debugger.debug(project, file, root.toNioPath())
+    }
   }
 
   private fun detectScript(element: PsiElement): Info? {

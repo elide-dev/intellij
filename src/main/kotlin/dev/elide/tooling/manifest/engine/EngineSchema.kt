@@ -43,7 +43,7 @@ public data class ContextSettings(
 )
 
 /**
- * Configures the execution engine used by Elide when running this project.
+ * Settings of the `engine` block.
  */
 @Serializable
 @SerialName("elide.engine.EngineSettings")

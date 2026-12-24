@@ -1,0 +1,32 @@
+/// Configures feature flags for an Elide project.
+///
+/// Flags themselves live in `.config/flags.pcf`; this block holds settings for Elide's provider. `ELIDE_FLAGS_*`
+/// environment variables override it.
+///
+/// ```
+/// import "elide:flags.pkl" as Flags
+///
+/// flags = new Flags.FlagsSettings { telemetry = true }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.flags
+
+/// How telemetry reports a targeting key: `hash` exports the first 32 hex digits of its SHA-256, `raw` the key itself.
+typealias ContextId = "hash" | "raw"
+
+/// Settings of the `flags` block.
+class FlagsSettings {
+  /// Whether Elide registers its provider as OpenFeature's default. `false` leaves registration to the application,
+  /// which can still use the `provider` export of `elide:flags`.
+  register: Boolean?
+
+  /// Whether each evaluation emits a `feature_flag.evaluation` telemetry event; off by default.
+  telemetry: Boolean?
+
+  /// How telemetry reports the targeting key as `feature_flag.context.id`; `hash` by default.
+  telemetryContextId: ContextId?
+
+  /// Whether `elide flags set`, `elide dev` and builds keep the editor types in `.dev/types/` (`flags.d.ts`, and a
+  /// Python stub) current, typing flags by key for editors; on by default. `elide flags types` writes them regardless.
+  types: Boolean?
+}

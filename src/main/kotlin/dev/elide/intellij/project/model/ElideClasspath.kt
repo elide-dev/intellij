@@ -45,7 +45,8 @@ internal fun androidResourceArtifactsToPrepare(
 ): List<String> {
   val listed = providedEntries?.mapTo(HashSet()) { projectRoot.resolve(it).toAbsolutePath().normalize() }
   return artifacts.filter { artifact ->
-    val classes = projectRoot.resolve(".dev/android/$artifact/r-classes").toAbsolutePath().normalize()
+    val classes = ElideOutputs.outputRoot(projectRoot, "android-r-$artifact")
+      .resolve("android/$artifact/r-classes").toAbsolutePath().normalize()
     !classes.exists() || (listed != null && classes !in listed)
   }
 }

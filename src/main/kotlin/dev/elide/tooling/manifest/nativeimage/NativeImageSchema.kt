@@ -28,144 +28,165 @@ import kotlinx.serialization.encoding.encodeStructure
 import kotlinx.serialization.serializer
 
 /**
- * Configuration for Native Image link-at-build-time settings.
+ * Which classes must link completely while the image builds.
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImageLinkAtBuildTime")
 public data class NativeImageLinkAtBuildTime(
   /**
-   * Whether link-at-build-time is enabled as the default.
+   * Whether every class links at build time. Applies when [packages] is empty.
    */
   public val enabled: Boolean = true,
   /**
-   * Specific packages to link at build time.
+   * Packages to link at build time, and no others.
    */
   public val packages: List<String> = emptyList(),
 )
 
 /**
- * Configuration for Native Image class initialization settings.
+ * Which classes are initialized while the image builds.
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImageClassInit")
 public data class NativeImageClassInit(
   /**
-   * Whether initialize-at-build-time is enabled as the default.
+   * When a class named by neither [buildtime] nor [runtime] is initialized.
    */
   public val default: ClassInitialization = ClassInitialization.Buildtime,
   /**
-   * Specific classes or packages to initialize at build time.
+   * Classes or packages to initialize at build time.
    */
   public val buildtime: List<String> = emptyList(),
   /**
-   * Specific classes or packages to initialize at runtime.
+   * Classes or packages to initialize at run time.
    */
   public val runtime: List<String> = emptyList(),
 )
 
 /**
- * Settings which govern Profile Guided Optimization (PGO) for Native Images.
+ * Profile-guided optimization (PGO) of an image.
  */
 @Serializable
 @SerialName("elide.nativeImage.ProfileGuidedOptimization")
 public data class ProfileGuidedOptimization(
   /**
-   * Whether PGO is enabled (only activates with present profiles).
+   * Whether to record and apply profiles; [instrument] and [profiles] say which.
    */
   public val enabled: Boolean = true,
   /**
-   * Whether to enable auto-build features for PGO.
+   * Not supported; setting it prints a warning.
    */
   public val autoprofile: Boolean = false,
   /**
-   * Whether to instrument for PGO.
+   * Whether to build an instrumented image that records a profile when it runs.
    */
   public val instrument: Boolean = false,
   /**
-   * Whether to use sampling for PGO.
+   * Whether an instrumented image records by sampling.
    */
   public val sampling: Boolean = false,
   /**
-   * PGO profiles to apply.
+   * Profiles to apply. Ignored when [instrument] is set.
    */
   public val profiles: List<String> = emptyList(),
 )
 
 /**
- * Specifies classes and modules to be excluded when building a Native Image.
+ * Dependencies left off the paths an image is built from.
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImageExclusions")
 public data class NativeImageExclusions(
   /**
-   * Exclusions from all paths.
+   * Packages left off the class path and the module path.
    */
   public val all:
       List<MavenPackageDependency> = listOf(MavenPackageDependency.OfString("org.graalvm.compiler:compiler"), MavenPackageDependency.OfString("org.graalvm.espresso:espresso-svm"), MavenPackageDependency.OfString("org.graalvm.nativeimage:native-image-base"), MavenPackageDependency.OfString("org.graalvm.nativeimage:objectfile"), MavenPackageDependency.OfString("org.graalvm.nativeimage:pointsto"), MavenPackageDependency.OfString("org.graalvm.nativeimage:svm")),
   /**
-   * Classpath exclusions to apply.
+   * Packages left off the class path only.
    */
   public val classpath: List<MavenPackageDependency> = emptyList(),
   /**
-   * Modulepath exclusions to apply.
+   * Packages left off the module path only.
    */
   public val modulepath: List<MavenPackageDependency> = emptyList(),
 )
 
 /**
- * Specifies the layout of options for a Native Image.
+ * GraalVM reachability metadata for the image's Maven dependencies, linked by pkg.st when
+ * dependencies resolve through it.
+ */
+@Serializable
+@SerialName("elide.nativeImage.ReachabilityMetadata")
+public data class ReachabilityMetadata(
+  /**
+   * Whether to ask pkg.st for metadata and pass it to Native Image; off unless turned on.
+   */
+  public val enabled: Boolean = false,
+  /**
+   * Modules that get no metadata.
+   */
+  public val exclude: List<String> = emptyList(),
+)
+
+/**
+ * Compiler options of an image.
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImageOptions")
 public open class NativeImageOptions(
   /**
-   * Whether to activate verbose output.
+   * Print verbose compiler output.
    */
   public val verbose: Boolean = false,
   /**
-   * How Native Image should be invoked.
+   * Compiler that builds the image.
    */
   public val driverMode: NativeImageDriverMode = NativeImageDriverMode.Embedded,
   /**
-   * Build-time linkage options.
+   * Classes linked at build time.
    */
   public val linkAtBuildTime: NativeImageLinkAtBuildTime = NativeImageLinkAtBuildTime(),
   /**
-   * Class initialization options.
+   * Classes initialized at build time.
    */
   public val classInit: NativeImageClassInit = NativeImageClassInit(),
   /**
-   * Exclusions to apply to classpath and modulepath calculations.
+   * Dependencies left off the class path and module path.
    */
   public val exclusions: NativeImageExclusions = NativeImageExclusions(),
   /**
-   * Optimization level for the Native Image.
+   * Optimization level of the image.
    */
   public val optimization: OptimizationLevel = OptimizationLevel.OAuto,
   /**
-   * PGO (Profiling Guided Optimization) settings.
+   * Profile-guided optimization.
    */
   public val pgo: ProfileGuidedOptimization = ProfileGuidedOptimization(),
   /**
-   * Enabled compiler features.
+   * Compiler feature classes to enable (`--features`).
    */
   public val features: List<String> = emptyList(),
   /**
-   * Extra flags to pass to the Native Image compiler; added to all project targets.
+   * Extra flags passed to `native-image`.
    */
   public val flags: List<String> = emptyList(),
   /**
-   * Extra flags to pass to the native C compiler; added to all project targets.
+   * Extra flags passed to the C compiler.
    */
   public val cflags: List<String> = emptyList(),
   /**
-   * Extra flags to pass to the native linker; added to all project targets.
+   * Extra flags passed to the linker.
    */
   public val ldflags: List<String> = emptyList(),
   /**
-   * Definitions of system properties to pass during the Native Image build.
+   * System properties set while the image builds.
    */
   public val defs: Map<String, String> = emptyMap(),
+  /**
+   * Reachability metadata for Maven dependencies; null on an artifact uses the project's.
+   */
+  public val reachabilityMetadata: ReachabilityMetadata? = null,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -183,6 +204,7 @@ public open class NativeImageOptions(
     if (this.cflags != other.cflags) return false
     if (this.ldflags != other.ldflags) return false
     if (this.defs != other.defs) return false
+    if (this.reachabilityMetadata != other.reachabilityMetadata) return false
     return true
   }
 
@@ -200,12 +222,14 @@ public open class NativeImageOptions(
     result = 31 * result + this.cflags.hashCode()
     result = 31 * result + this.ldflags.hashCode()
     result = 31 * result + this.defs.hashCode()
+    result = 31 * result + (this.reachabilityMetadata?.hashCode() ?: 0)
     return result
   }
 }
 
 /**
- * Configures Native Image generation settings, project-wide.
+ * Settings of the `nativeImage` block. Images take [reachabilityMetadata] from it; the other options are set
+ * on each artifact.
  */
 @Serializable(with = NativeImageSettings.Companion::class)
 public class NativeImageSettings(
@@ -221,7 +245,8 @@ public class NativeImageSettings(
   cflags: List<String> = emptyList(),
   ldflags: List<String> = emptyList(),
   defs: Map<String, String> = emptyMap(),
-) : NativeImageOptions(verbose=verbose, driverMode=driverMode, linkAtBuildTime=linkAtBuildTime, classInit=classInit, exclusions=exclusions, optimization=optimization, pgo=pgo, features=features, flags=flags, cflags=cflags, ldflags=ldflags, defs=defs) {
+  reachabilityMetadata: ReachabilityMetadata? = null,
+) : NativeImageOptions(verbose=verbose, driverMode=driverMode, linkAtBuildTime=linkAtBuildTime, classInit=classInit, exclusions=exclusions, optimization=optimization, pgo=pgo, features=features, flags=flags, cflags=cflags, ldflags=ldflags, defs=defs, reachabilityMetadata=reachabilityMetadata) {
   public companion object : KSerializer<NativeImageSettings> {
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("elide.nativeImage.NativeImageSettings") {
@@ -237,6 +262,7 @@ public class NativeImageSettings(
       element<List<String>>("cflags",isOptional=true)
       element<List<String>>("ldflags",isOptional=true)
       element<Map<String, String>>("defs",isOptional=true)
+      element<ReachabilityMetadata?>("reachabilityMetadata",isOptional=true)
     }
 
     override fun serialize(encoder: Encoder, `value`: NativeImageSettings) {
@@ -253,6 +279,7 @@ public class NativeImageSettings(
         encodeSerializableElement(descriptor,9,serializer<List<String>>(),value.cflags)
         encodeSerializableElement(descriptor,10,serializer<List<String>>(),value.ldflags)
         encodeSerializableElement(descriptor,11,serializer<Map<String, String>>(),value.defs)
+        encodeSerializableElement(descriptor,12,serializer<ReachabilityMetadata?>(),value.reachabilityMetadata)
       }
     }
 
@@ -269,6 +296,7 @@ public class NativeImageSettings(
       var cflags: List<String> = emptyList()
       var ldflags: List<String> = emptyList()
       var defs: Map<String, String> = emptyMap()
+      var reachabilityMetadata: ReachabilityMetadata? = null
       while (true) {
         when (val index = decodeElementIndex(descriptor)) {
           0 -> verbose=decodeBooleanElement(descriptor,0)
@@ -283,11 +311,12 @@ public class NativeImageSettings(
           9 -> cflags=decodeSerializableElement(descriptor,9,serializer<List<String>>())
           10 -> ldflags=decodeSerializableElement(descriptor,10,serializer<List<String>>())
           11 -> defs=decodeSerializableElement(descriptor,11,serializer<Map<String, String>>())
+          12 -> reachabilityMetadata=decodeSerializableElement(descriptor,12,serializer<ReachabilityMetadata?>())
           CompositeDecoder.DECODE_DONE -> break
           else -> error("""Unexpected index: $index""")
         }
       }
-      NativeImageSettings(verbose,driverMode,linkAtBuildTime,classInit,exclusions,optimization,pgo,features,flags,cflags,ldflags,defs)
+      NativeImageSettings(verbose,driverMode,linkAtBuildTime,classInit,exclusions,optimization,pgo,features,flags,cflags,ldflags,defs,reachabilityMetadata)
     }
   }
 }
@@ -297,65 +326,63 @@ public class NativeImageSettings(
  */
 public interface NativeImageArtifact : Artifact {
   /**
-   * Artifacts from which to build the Native Image.
+   * JAR artifacts to build from; empty takes every JAR the project declares, else its classes.
    */
   public val from: List<String>
 
   /**
-   * Name of the output artifact (binary or library). If not provided, one is calculated.
+   * File name of the output; absent takes the project's name.
    */
   public val name: String?
 
   /**
-   * Entrypoint class for the Native Image. If the class is within a JPMS module, the module should be specified in the
-   * `moduleName` field.
+   * Main class; absent takes `jvm.main`.
    */
   public val entrypoint: String?
 
   /**
-   * Module where the entrypoint class is located, if applicable.
+   * Module holding [entrypoint]; absent takes the modular JAR the class is in.
    */
   public val moduleName: String?
 
   /**
-   * Options which apply to this artifact only.
+   * Compiler options of this artifact.
    */
   public val options: NativeImageOptions
 }
 
 /**
- * Describes a Native Image artifact within an Elide project.
+ * A native executable or shared library.
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImage")
 public data class NativeImage(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
-   * Artifacts from which to build the Native Image.
+   * JAR artifacts to build from; empty takes every JAR the project declares, else its classes.
    */
   override val from: List<String> = emptyList(),
   /**
-   * Name of the output artifact (binary or library). If not provided, one is calculated.
+   * File name of the output; absent takes the project's name.
    */
   override val name: String? = null,
   /**
-   * Entrypoint class for the Native Image. If the class is within a JPMS module, the module should be specified in the
-   * `moduleName` field.
+   * Main class; absent takes `jvm.main`.
    */
   override val entrypoint: String? = null,
   /**
-   * Module where the entrypoint class is located, if applicable.
+   * Module holding [entrypoint]; absent takes the modular JAR the class is in.
    */
   override val moduleName: String? = null,
   /**
-   * Options which apply to this artifact only.
+   * Compiler options of this artifact.
    */
   override val options: NativeImageOptions = NativeImageOptions(),
   /**
-   * Type of image to produce. Defaults to "binary".
+   * Whether to build an executable or a shared library.
    */
   public val type: ImageType = ImageType.Binary,
 ) : NativeImageArtifact
@@ -367,28 +394,27 @@ public data class NativeImage(
 @SerialName("elide.nativeImage.WebImage")
 public data class WebImage(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
-   * Artifacts from which to build the Native Image.
+   * JAR artifacts to build from; empty takes every JAR the project declares, else its classes.
    */
   override val from: List<String> = emptyList(),
   /**
-   * Name of the output artifact (binary or library). If not provided, one is calculated.
+   * File name of the output; absent takes the project's name.
    */
   override val name: String? = null,
   /**
-   * Entrypoint class for the Native Image. If the class is within a JPMS module, the module should be specified in the
-   * `moduleName` field.
+   * Main class; absent takes `jvm.main`.
    */
   override val entrypoint: String? = null,
   /**
-   * Module where the entrypoint class is located, if applicable.
+   * Module holding [entrypoint]; absent takes the modular JAR the class is in.
    */
   override val moduleName: String? = null,
   /**
-   * Options which apply to this artifact only.
+   * Compiler options of this artifact.
    */
   override val options: NativeImageOptions = NativeImageOptions(),
   /**
@@ -410,12 +436,13 @@ public data class WebImage(
 ) : NativeImageArtifact
 
 /**
- * Flag for the Native Image compiler.
+ * A `native-image` flag, such as `-H:+ReportExceptionStackTraces`.
  */
 public typealias NativeImageFlag = String
 
 /**
- * Optimization levels.
+ * Optimization level: `b` builds fastest, `s` favors size, `0` to `4` optimize progressively more and `auto`
+ * is `2`.
  */
 @Serializable
 @SerialName("elide.nativeImage.OptimizationLevel")
@@ -439,7 +466,7 @@ public enum class OptimizationLevel {
 }
 
 /**
- * Type of image produced by a native image task.
+ * What a native image is: an executable (`binary`) or a shared library (`library`).
  */
 @Serializable
 @SerialName("elide.nativeImage.ImageType")
@@ -451,7 +478,8 @@ public enum class ImageType {
 }
 
 /**
- * Whether to invoke Native Image internally, or as a sub-process.
+ * Which compiler builds an image: Elide's own (`embedded`), or the `native-image` of `GRAALVM_HOME` or
+ * `JAVA_HOME` (`external`).
  */
 @Serializable
 @SerialName("elide.nativeImage.NativeImageDriverMode")
@@ -462,6 +490,9 @@ public enum class NativeImageDriverMode {
   External,
 }
 
+/**
+ * When a class is initialized: while the image builds, or when the program runs.
+ */
 @Serializable
 @SerialName("elide.nativeImage.ClassInitialization")
 public enum class ClassInitialization {
@@ -470,6 +501,11 @@ public enum class ClassInitialization {
   @SerialName("runtime")
   Runtime,
 }
+
+/**
+ * A Maven module as `group:artifact`.
+ */
+public typealias ReachabilityModule = String
 
 /**
  * WebAssembly memory model used by Web Image.

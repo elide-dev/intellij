@@ -131,7 +131,7 @@ class ElideRunConfiguration(
       // a build belongs in the Build window, the way it does for every other build system: naming a progress
       // listener of its own sends the run's build tree there instead of to a view of the Run window, and the
       // platform's own runner hides the run content whose console that view would have been
-      if (buildsArtifacts(commandLine) && ElideAndroidTestParser.targets(commandLine).isEmpty()) {
+      if (reportsToBuildView(commandLine) && ElideAndroidTestParser.targets(commandLine).isEmpty()) {
         state.putUserData(PROGRESS_LISTENER_KEY, BuildViewManager::class.java)
       }
     }
@@ -266,16 +266,17 @@ class ElideRunConfiguration(
     fun supportsCoverage(taskNames: List<String>): Boolean = ElideCli.parse(taskNames).command == ElideCli.TEST
 
     /**
-     * Returns whether a run of [taskNames] assembles artifacts, and therefore belongs in the Build window.
+     * Returns whether a run of [taskNames] builds or checks the project, and therefore belongs in the Build window.
      *
      * The vector is read the way the task manager runs it: a configuration created for a task of the tool window
      * carries the target's model name (`:compile-kotlin-main`), which reaches the CLI as `elide build`, so the
      * translation happens here too rather than only at the point of execution.
      */
-    fun buildsArtifacts(taskNames: List<String>): Boolean {
+    fun reportsToBuildView(taskNames: List<String>): Boolean {
       val commandLine = buildCommandLine(taskNames) ?: taskNames
+      val command = ElideCli.parse(commandLine).command
 
-      return ElideCli.parse(commandLine).command == ElideCli.BUILD
+      return command == ElideCli.BUILD || command == ElideCli.CHECK
     }
 
     /**
@@ -293,8 +294,14 @@ class ElideRunConfiguration(
 
       // the flag belongs to `test`, so it lands right after it, before any path narrowing the run and before the
       // `--` separator, where the CLI would hand it to the test runner instead
+      // the saved reports are what a failed case is replayed from, so they are asked for unless the user chose
       val option = "${ElideCli.REPORTER.longOption}=$TAP_REPORTER"
-      return taskNames.toMutableList().apply { add(invocation.commandIndex + 1, option) }
+      val end = invocation.passthroughIndex.takeIf { it >= 0 } ?: taskNames.size
+      val chosen = taskNames.subList(0, end).any { it == "--report" || it.startsWith("--report=") || it == "--no-report" }
+      return taskNames.toMutableList().apply {
+        add(invocation.commandIndex + 1, option)
+        if (!chosen) add(invocation.commandIndex + 2, "--report=$REPLAY_REPORTS")
+      }
     }
 
     /** Returns whether a run of [taskNames] streams TAP 13 on standard output. */
@@ -325,6 +332,9 @@ class ElideRunConfiguration(
 
       return token.substringAfter('=')
     }
+
+    /** Reports a test run saves: the pages, and the JSON its reproductions are replayed from. */
+    const val REPLAY_REPORTS = "html,junit,json"
 
     /** Value of `--reporter` that makes the CLI stream TAP 13 on standard output. */
     private const val TAP_REPORTER = "tap"

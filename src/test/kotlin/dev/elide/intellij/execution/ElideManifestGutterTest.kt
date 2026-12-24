@@ -253,8 +253,8 @@ class ElideManifestGutterTest {
     ): String = """
       amends "elide:project.pkl"
 
-      import "elide:Jvm.pkl" as Jvm
-      import "elide:NativeImage.pkl" as NativeImage
+      import "elide:jvm.pkl" as Jvm
+      import "elide:nativeimage.pkl" as NativeImage
 
       name = "gutter"
 

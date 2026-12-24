@@ -124,10 +124,6 @@ class ElideCoverageAttachTest {
     assertXmlCoverage("reports")
   }
 
-  @Test fun `legacy XML-only reports attach with instruction and branch coverage`() = runBlocking {
-    assertXmlCoverage("artifacts")
-  }
-
   private suspend fun assertXmlCoverage(directory: String) {
     val project = projectFixture.get()
     val sourceRoot = sourceRootFixture.get().virtualFile

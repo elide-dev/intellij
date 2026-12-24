@@ -1,4 +1,4 @@
-@file:Suppress("RedundantVisibilityModifier", "Unused")
+@file:Suppress("RedundantVisibilityModifier", "Unused", "EnumEntryName")
 
 package dev.elide.tooling.manifest.java
 
@@ -8,7 +8,9 @@ import kotlin.Int
 import kotlin.String
 import kotlin.Suppress
 import kotlin.collections.List
+import kotlin.collections.Map
 import kotlin.collections.emptyList
+import kotlin.collections.emptyMap
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -23,23 +25,87 @@ import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
 /**
- * Controls settings relating to the Java compiler.
+ * Settings of `jvm.java.compiler`.
  */
 @Serializable
 @SerialName("elide.java.JavaCompiler")
 public data class JavaCompiler(
   /**
-   * Compiler to be used by the build system, defaults to the embedded native javac
+   * Compiler the build runs.
    */
   public val mode: JavaCompilerMode = JavaCompilerMode.Embedded,
   /**
    * Extra flags to pass to the Java compiler.
    */
   public val flags: List<String> = emptyList(),
+  /**
+   * Error Prone analysis of every Java compilation, `elide build` and `elide check` alike.
+   */
+  public val errorProne: ErrorProne = ErrorProne(),
+  /**
+   * Recompile only the Java sources a change affects; configurations that rule it out compile fully.
+   */
+  public val incremental: Boolean = true,
 )
 
 /**
- * Configures Java language features and settings.
+ * Error Prone, run as a javac plugin; resolved from Maven like an annotation processor.
+ */
+@Serializable
+@SerialName("elide.java.ErrorProne")
+public data class ErrorProne(
+  /**
+   * Run Error Prone (and NullAway, when enabled) with javac.
+   */
+  public val enabled: Boolean = false,
+  /**
+   * Error Prone version; Elide's tested default when unset.
+   */
+  public val version: String? = null,
+  /**
+   * Severity overrides, keyed by check name (`DeadException`, `NullAway`).
+   */
+  public val checks: Map<String, ErrorProneSeverity> = emptyMap(),
+  /**
+   * Maven coordinates (`group:artifact:version`) of Error Prone plugins holding extra checks.
+   */
+  public val plugins: List<String> = emptyList(),
+  /**
+   * Extra Error Prone flags, such as `-XepDisableWarningsInGeneratedCode`.
+   */
+  public val flags: List<String> = emptyList(),
+  /**
+   * NullAway, Error Prone's nullness checker.
+   */
+  public val nullaway: NullAway = NullAway(),
+)
+
+/**
+ * NullAway settings; NullAway runs only when Error Prone does.
+ */
+@Serializable
+@SerialName("elide.java.NullAway")
+public data class NullAway(
+  /**
+   * Add NullAway to Error Prone's checks.
+   */
+  public val enabled: Boolean = false,
+  /**
+   * NullAway version; Elide's tested default when unset.
+   */
+  public val version: String? = null,
+  /**
+   * Packages NullAway treats as annotated; when empty, only `@NullMarked` code is checked.
+   */
+  public val annotatedPackages: List<String> = emptyList(),
+  /**
+   * Other NullAway options, passed as `-XepOpt:NullAway:<name>=<value>`.
+   */
+  public val options: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Java settings. It has no properties; [JavaCompiler] configures compilation.
  */
 @Serializable
 @SerialName("elide.java.JavaSettings")
@@ -90,7 +156,7 @@ public data class JavaNativeBinding(
 )
 
 /**
- * Selects the Java compiler variant used by the build system
+ * Which Java compiler a build runs: Elide's own (`embedded`), or the `javac` of a JDK (`external`).
  */
 @Serializable
 @SerialName("elide.java.JavaCompilerMode")
@@ -133,4 +199,18 @@ public sealed interface JavaCompilerMode {
       }
     }
   }
+}
+
+/**
+ * Severity of one Error Prone check: `OFF` disables it, `WARN` reports it, `ERROR` fails the build.
+ */
+@Serializable
+@SerialName("elide.java.ErrorProneSeverity")
+public enum class ErrorProneSeverity {
+  @SerialName("OFF")
+  OFF,
+  @SerialName("WARN")
+  WARN,
+  @SerialName("ERROR")
+  ERROR,
 }

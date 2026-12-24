@@ -45,6 +45,13 @@ data class ElideProjectInfo(
   @Attribute val workspaceRoot: String? = null,
   /** Paths of the member projects this project is the workspace root of, empty when it is the root of none. */
   @XCollection val members: List<String> = emptyList(),
+  /** What the effective Elide reported during sync, or `null` before the first sync. */
+  @Tag("capabilities") val capabilities: ElideCapabilitiesData? = null,
+  /**
+   * Whether the manifest turned editor type generation off (`dev.types = false`) or automatic flag types off
+   * (`flags { types = false }`).
+   */
+  @Attribute val typesDisabled: Boolean = false,
 ) {
   companion object {
     /**
@@ -72,6 +79,8 @@ data class ElideProjectInfo(
       android = data.android,
       workspaceRoot = data.workspaceRoot,
       members = data.members,
+      capabilities = data.capabilities,
+      typesDisabled = data.typesDisabled,
     )
   }
 }

@@ -2,6 +2,7 @@
 
 package dev.elide.tooling.manifest.sources
 
+import dev.elide.tooling.manifest.dependencies.DependencyEntry
 import kotlin.Any
 import kotlin.Boolean
 import kotlin.Int
@@ -47,7 +48,7 @@ public data class ResourceRoot(
 ) : ResourceEntry
 
 /**
- * Describes a single named group, or set, of source code files.
+ * One named group of source files.
  *
  * Every property is optional; each unset property takes the conventional layout for the set's
  * name: `src/<name>` (with `src/<name>/<language>` roots and `src/<name>/resources` honored when
@@ -78,6 +79,22 @@ public open class SourceSetSpec(
    * amended in place (`new { from = "assets"; into = "static" }`) takes this listing's default.
    */
   public val resources: List<ResourceEntry> = emptyList(),
+  /**
+   * Platform the set compiles for. Absent is `jvm`, except in a project declaring `ios`: there a
+   * name starting with `common` is `common`, a name starting with `ios` is `ios`, and in a project
+   * that builds only for iOS every other set is `ios` too.
+   */
+  public val platform: SourceSetPlatform? = null,
+  /**
+   * What this source set depends on, beside the project's `dependencies`: `"maven:…"`, `"file:…"`
+   * and `"url:…"` strings, `Jvm.MavenPackage` values, `project("…")` references, groups of those
+   * sharing a use and a selection, recipes (`Jvm.SpringBoot`, `Jvm.Micronaut`,
+   * `Android.androidx(…)`), and, on an iOS set holding Swift, `Ios.SwiftPackage`s, never in a group.
+   * An entry reaches this set; an ordinary, module-path or runtime-only
+   * library also reaches the sets that read this one through `dependsOn`. A recipe's BOM is
+   * policy of this set's graphs only.
+   */
+  public val dependencies: List<DependencyEntry> = emptyList(),
 ) : SourceSet {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -87,6 +104,8 @@ public open class SourceSetSpec(
     if (this.dependsOn != other.dependsOn) return false
     if (this.paths != other.paths) return false
     if (this.resources != other.resources) return false
+    if (this.platform != other.platform) return false
+    if (this.dependencies != other.dependencies) return false
     return true
   }
 
@@ -96,6 +115,8 @@ public open class SourceSetSpec(
     result = 31 * result + (this.dependsOn?.hashCode() ?: 0)
     result = 31 * result + this.paths.hashCode()
     result = 31 * result + this.resources.hashCode()
+    result = 31 * result + (this.platform?.hashCode() ?: 0)
+    result = 31 * result + this.dependencies.hashCode()
     return result
   }
 }
@@ -106,7 +127,7 @@ public open class SourceSetSpec(
 public typealias SourceGlobOrPath = String
 
 /**
- * Types of source sets.
+ * What a source set holds: production code, tests, examples or anything else.
  */
 @Serializable
 @SerialName("elide.sources.SourceSetType")
@@ -119,6 +140,21 @@ public enum class SourceSetType {
   Example,
   @SerialName("other")
   Other,
+}
+
+/**
+ * Platforms a source set compiles for: the JVM (and Android), iOS, or both (`common`, compiled into
+ * every platform's compilation of the sets that depend on it).
+ */
+@Serializable
+@SerialName("elide.sources.SourceSetPlatform")
+public enum class SourceSetPlatform {
+  @SerialName("jvm")
+  Jvm,
+  @SerialName("ios")
+  Ios,
+  @SerialName("common")
+  Common,
 }
 
 /**
@@ -160,12 +196,12 @@ public sealed interface ResourceEntry {
 }
 
 /**
- * Source set names are simple strings.
+ * Name a source set is declared under, such as `main` or `test`.
  */
 public typealias SourceSetName = String
 
 /**
- * Source set definition or simple glob.
+ * A source set: its settings, or one path or glob of its sources.
  */
 @Serializable
 @SerialName("elide.sources.SourceSet")

@@ -59,7 +59,7 @@ class ElideAndroidToolsTest {
     val root = Files.createTempDirectory("elide-android-model")
     try {
       val tasks = listOf("android-run-app", "android-debug-app", "android-test-app", "android-run-bundle", "android-debug-library").map { ElideBuildTaskInfo(it) }
-      val info = ElideAndroidInfo.from(root, "mobile", AndroidSettings(compileSdk = 36),
+      val info = ElideAndroidInfo.from(root, "mobile", AndroidSettings(namespace = "example.app", compileSdk = 36),
         mapOf("app" to AndroidApk(name = "custom.apk", instrumentation = AndroidInstrumentation()), "bundle" to AndroidAab(), "library" to AndroidAar()), tasks)!!
       val app = info.artifacts.first()
       assertTrue(app.runnable)
@@ -78,7 +78,7 @@ class ElideAndroidToolsTest {
     val manifest = root.resolve("AndroidManifest.xml")
     try {
       Files.writeString(manifest, """<manifest xmlns:a="http://schemas.android.com/apk/res/android" package="example.app"><!-- <application a:debuggable="true"/> --><application a:debuggable="false"/><instrumentation a:name="example.Runner" a:targetPackage="example.app"/></manifest>""")
-      val info = ElideAndroidInfo.from(root, "app", AndroidSettings(compileSdk = 36), mapOf("app" to AndroidApk(manifestFile = "AndroidManifest.xml")),
+      val info = ElideAndroidInfo.from(root, "app", AndroidSettings(namespace = "example.app", compileSdk = 36), mapOf("app" to AndroidApk(manifestFile = "AndroidManifest.xml")),
         listOf("android-run-app", "android-debug-app", "android-test-app").map { ElideBuildTaskInfo(it) })!!
       assertFalse(info.artifacts.single().debuggable)
       assertTrue(info.artifacts.single().instrumented)

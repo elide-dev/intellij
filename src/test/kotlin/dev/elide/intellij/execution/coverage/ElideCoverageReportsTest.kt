@@ -44,7 +44,7 @@ class ElideCoverageReportsTest {
 
   @Test fun `both report formats are found under the output directory`() {
     val lcov = write("reports/coverage/js/lcov.info", "TN:\nSF:/src/app.ts\nDA:1,1\nend_of_record\n")
-    val exec = write("artifacts/coverage/jvm/jvm-test/jvm-test.exec", "not really jacoco")
+    val exec = write("reports/coverage/jvm/jvm-test/jvm-test.exec", "not really jacoco")
     // neither the CLI's other reports nor the merged one the plugin writes are coverage the CLI produced
     write("reports/tests/js/test/TEST-app.xml", "<testsuite/>")
     write("reports/coverage/ide.info", "TN:\nSF:/src/stale.ts\nend_of_record\n")
@@ -55,8 +55,7 @@ class ElideCoverageReportsTest {
     assertEquals(listOf(exec), artifacts.exec)
   }
 
-  @Test fun `JVM execution data is found where Elide 1_6 writes it`() {
-    // 1.6 moved the JaCoCo files from `artifacts/coverage` to `reports/coverage`, beside the guest reports
+  @Test fun `XML beside execution data is not another report`() {
     val exec = write("reports/coverage/jvm/jvm-test/jvm-test.exec", "not really jacoco")
     write("reports/coverage/jvm/jvm-test/jvm-test.xml", "<report/>")
 
@@ -109,14 +108,13 @@ class ElideCoverageReportsTest {
     assertTrue(merged.contains("SF:${link.absolutePathString()}/src/app.ts\n"), merged)
   }
 
-  @Test fun `XML-only reports are discovered in both current and legacy layouts`() {
+  @Test fun `XML-only reports are discovered`() {
     val current = write("reports/coverage/jvm/current/current.xml", "<report/>")
-    val legacy = write("artifacts/coverage/jvm/legacy/legacy.xml", "<report/>")
-    val lcov = write("artifacts/coverage/js/lcov.info", "TN:\n")
+    val lcov = write("reports/coverage/js/lcov.info", "TN:\n")
 
     val artifacts = ElideCoverageReports.discover(root)
 
-    assertEquals(listOf(current, legacy), artifacts.xml)
+    assertEquals(listOf(current), artifacts.xml)
     assertEquals(listOf(lcov), artifacts.lcov)
     assertTrue(!artifacts.isEmpty)
     val fingerprint = artifacts.fingerprint()
@@ -124,25 +122,15 @@ class ElideCoverageReportsTest {
     assertNotEquals(fingerprint, artifacts.fingerprint())
   }
 
-  @Test fun `execution data wins over XML copies even across report layouts`() {
+  @Test fun `execution data wins over its XML copy`() {
     val exec = write("reports/coverage/jvm/test/test.exec", "execution data")
     write("reports/coverage/jvm/test/test.xml", "<report/>")
-    write("artifacts/coverage/jvm/test/test.xml", "<report/>")
     val independent = write("reports/coverage/jvm/run/run.xml", "<report/>")
 
     val artifacts = ElideCoverageReports.discover(root)
 
     assertEquals(listOf(exec), artifacts.exec)
     assertEquals(listOf(independent), artifacts.xml)
-  }
-
-  @Test fun `only the newest copy of a task report is retained across layouts`() {
-    val older = write("artifacts/coverage/jvm/test/test.xml", "<report/>")
-    val newer = write("reports/coverage/jvm/test/test.xml", "<report/>")
-    older.setLastModifiedTime(FileTime.fromMillis(1_000))
-    newer.setLastModifiedTime(FileTime.fromMillis(2_000))
-
-    assertEquals(listOf(newer), ElideCoverageReports.discover(root).xml)
   }
 
   @Test fun `an old exec does not suppress XML from the current run`() {
@@ -202,10 +190,10 @@ class ElideCoverageReportsTest {
     )
   }
 
-  @Test fun `XML-only legacy reports resolve the default package without compiled classes`() {
+  @Test fun `XML-only reports resolve the default package without compiled classes`() {
     val sources = root.resolve("src").createDirectories()
     val source = sources.resolve("Example.kt").also { it.writeText("fun example() = 1") }
-    write("artifacts/coverage/jvm/test/test.xml", xml("Example.kt"))
+    write("reports/coverage/jvm/test/test.xml", xml("Example.kt"))
 
     assertEquals(
       "SF:${source.absolutePathString()}\nDA:1,1\nend_of_record\n",
@@ -249,7 +237,7 @@ class ElideCoverageReportsTest {
       it.parent.createDirectories()
       it.writeText("class CoverageSubject")
     }
-    val classes = root.resolve(".dev/jvm/classes/$relative").createDirectories()
+    val classes = classesTree().resolve(relative).createDirectories()
     val className = "ElideCoverageReportsTest\$CoverageSubject.class"
     CoverageSubject::class.java.getResourceAsStream(className).use { input ->
       Files.copy(checkNotNull(input), classes.resolve(className))
@@ -292,23 +280,6 @@ class ElideCoverageReportsTest {
     val combined = checkNotNull(ElideCoverageReports.merge(root, ElideCoverageReports.discover(root), listOf(sources)))
 
     assertEquals(1, combined.lines().count { it == "end_of_record" })
-    val branches = combined.lineSequence().filter { it.startsWith("BRDA:") }.toList()
-    assertEquals(2, branches.size)
-    assertEquals(1, branches.count { it.endsWith(",1") })
-  }
-
-  @Test fun `execution probe merging retains freshness and newest layout selection`() {
-    val (sources, reports) = branchReports()
-    reports.first().setLastModifiedTime(FileTime.fromMillis(3_000))
-    reports.last().setLastModifiedTime(FileTime.fromMillis(1_000))
-    val staleCopy = write("artifacts/coverage/jvm/task0/task0.exec", "")
-    staleCopy.writeBytes(reports.last().readBytes())
-    staleCopy.setLastModifiedTime(FileTime.fromMillis(2_000))
-
-    val artifacts = ElideCoverageReports.discover(root, modifiedSince = 2_000)
-    assertEquals(listOf(reports.first()), artifacts.exec)
-    val combined = checkNotNull(ElideCoverageReports.merge(root, artifacts, listOf(sources)))
-
     val branches = combined.lineSequence().filter { it.startsWith("BRDA:") }.toList()
     assertEquals(2, branches.size)
     assertEquals(1, branches.count { it.endsWith(",1") })
@@ -358,7 +329,7 @@ class ElideCoverageReportsTest {
     }
     val name = "ElideCoverageReportsTest\$CoverageSubject.class"
     val original = CoverageSubject::class.java.getResourceAsStream(name).use { checkNotNull(it).readBytes() }
-    val classes = root.resolve(".dev/jvm/classes/$relative").createDirectories()
+    val classes = classesTree().resolve(relative).createDirectories()
     classes.resolve(name).writeBytes(original)
     val runtime = LoggerRuntime()
     val data = RuntimeData()
@@ -401,4 +372,12 @@ class ElideCoverageReportsTest {
 
     return path
   }
+
+  /** The classes directory of a current `compile-kotlin-main` tree. */
+  private fun classesTree(): Path {
+    val task = root.resolve(".dev/out/compile-kotlin-main").createDirectories()
+    task.resolve("latest.tree").writeText("t0123456789abcdef01234567")
+    return task.resolve("trees/t0123456789abcdef01234567/jvm/classes")
+  }
+
 }

@@ -21,11 +21,24 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.updateSettings.impl.pluginsAdvertisement.installAndEnable
 import com.intellij.openapi.util.io.toCanonicalPath
 import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.openapi.externalSystem.importing.ImportSpecBuilder
+import com.intellij.openapi.externalSystem.util.ExternalSystemUtil
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.Task
+import com.intellij.openapi.progress.runBlockingCancellable
 import dev.elide.intellij.Constants
+import dev.elide.intellij.ElideVersionRejectedException
+import dev.elide.intellij.InvalidElidePinException
+import dev.elide.intellij.MissingElideComponentException
+import dev.elide.intellij.MissingPinnedElideException
+import dev.elide.intellij.UnsupportedElideVersionException
+import dev.elide.intellij.cli.ElideCommandLine
+import dev.elide.intellij.project.ElideWorkspaces
 import dev.elide.intellij.execution.nativeimage.ElideNativeDebugger
 import dev.elide.intellij.execution.nativeimage.ElideNativeImageLaunch
 import dev.elide.intellij.settings.ElideConfigurable
@@ -33,6 +46,97 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 object ElideNotifications {
+  /**
+   * Report an environment failure the user can fix with one Elide command, for the project rooted at [root]; returns
+   * `false` when [failure] is not one.
+   */
+  fun notifyEnvironment(project: Project?, root: String, failure: Throwable): Boolean {
+    when (failure) {
+      is MissingElideComponentException -> notifyMissingComponents(project, root, failure)
+      is MissingPinnedElideException -> notifyMissingPinnedVersion(project, root, failure)
+      is InvalidElidePinException -> notifyInvalidPin(project, root, failure)
+      is ElideVersionRejectedException -> notifyVersionRejected(project, root, failure)
+      is UnsupportedElideVersionException -> notifyUnsupportedVersion(project, failure)
+      else -> return false
+    }
+    return true
+  }
+
+  fun notifyMissingComponents(project: Project?, root: String, failure: MissingElideComponentException) {
+    val args = listOf("setup") + failure.components + if (failure.force) listOf("--force") else emptyList()
+    environment(failure.detail)
+      .addAction(command(Constants.Strings["elide.notifications.missingComponents.install", failure.components.joinToString(" ")], root, args))
+      .notify(project)
+  }
+
+  fun notifyMissingPinnedVersion(project: Project?, root: String, failure: MissingPinnedElideException) {
+    environment(failure.detail)
+      .addAction(command(Constants.Strings["elide.notifications.missingPin.install", failure.version], root, listOf("use", failure.version)))
+      .notify(project)
+  }
+
+  fun notifyInvalidPin(project: Project?, root: String, failure: InvalidElidePinException) {
+    val notification = environment(failure.detail)
+    val pin = Path.of(root).resolve(".elideversion")
+    if (Files.exists(pin)) notification.addAction(open(Constants.Strings["elide.notifications.invalidPin.open"], pin))
+    notification.notify(project)
+  }
+
+  fun notifyVersionRejected(project: Project?, root: String, failure: ElideVersionRejectedException) {
+    environment(failure.detail)
+      .addAction(open(Constants.Strings["elide.notifications.versionRejected.open"], Path.of(root).resolve(Constants.MANIFEST_NAME)))
+      .notify(project)
+  }
+
+  fun notifyUnsupportedVersion(project: Project?, failure: UnsupportedElideVersionException) {
+    environment(failure.message.orEmpty())
+      .addAction(
+        object : NotificationAction(Constants.Strings["elide.notifications.unsupportedVersion.docs"]) {
+          override fun actionPerformed(e: AnActionEvent, n: Notification) = BrowserUtil.browse(Constants.INSTALL_URL)
+        },
+      )
+      .notify(project)
+  }
+
+  private fun environment(detail: String): Notification = NotificationGroupManager.getInstance()
+    .getNotificationGroup("Elide Notifications")
+    .createNotification(detail, NotificationType.ERROR)
+    .setTitle(Constants.Strings["elide.notifications.environment.title"])
+
+  private fun open(text: String, file: Path) = object : NotificationAction(text) {
+    override fun actionPerformed(e: AnActionEvent, n: Notification) {
+      val project = e.project ?: return
+      val target = VfsUtil.findFile(file, true) ?: return
+      OpenFileDescriptor(project, target).navigate(true)
+    }
+  }
+
+  /** Runs `elide [args]` in [root] in the background, then re-syncs the linked project owning [root]. */
+  private fun command(text: String, root: String, args: List<String>) = object : NotificationAction(text) {
+    override fun actionPerformed(e: AnActionEvent, n: Notification) {
+      val project = e.project ?: return
+      n.expire()
+      object : Task.Backgroundable(project, text, true) {
+        override fun run(indicator: ProgressIndicator) {
+          runBlockingCancellable { ElideCommandLine.resolve(project, root, Path.of(root))(*args.toTypedArray()) }
+          val linked = ElideWorkspaces.linkedRoot(project, root) ?: root
+          ExternalSystemUtil.refreshProject(linked, ImportSpecBuilder(project, Constants.SYSTEM_ID))
+        }
+
+        override fun onThrowable(error: Throwable) {
+          NotificationGroupManager.getInstance()
+            .getNotificationGroup("Elide Notifications")
+            .createNotification(
+              Constants.Strings["elide.notifications.environment.failed", "elide ${args.joinToString(" ")}", error.message.orEmpty()],
+              NotificationType.ERROR,
+            )
+            .setTitle(Constants.Strings["elide.notifications.environment.title"])
+            .notify(project)
+        }
+      }.queue()
+    }
+  }
+
   fun notifyInvalidElideHome(project: Project? = null) {
     NotificationGroupManager.getInstance()
       .getNotificationGroup("Elide Notifications")
@@ -98,6 +202,22 @@ object ElideNotifications {
         object : NotificationAction(Constants.Strings["elide.notifications.nativeDebuggerMissing.install"]) {
           override fun actionPerformed(e: AnActionEvent, n: Notification) {
             installAndEnable(e.project, setOf(ElideNativeDebugger.PLUGIN_ID)) { n.expire() }
+          }
+        },
+      )
+      .notify(project)
+  }
+
+  /** Report that guest debugging needs the LSP4IJ plugin, and offer to install it. */
+  fun notifyDapClientMissing(project: Project) {
+    NotificationGroupManager.getInstance()
+      .getNotificationGroup("Elide Notifications")
+      .createNotification(Constants.Strings["elide.notifications.dapClientMissing.content"], NotificationType.WARNING)
+      .setTitle(Constants.Strings["elide.notifications.dapClientMissing.title"])
+      .addAction(
+        object : NotificationAction(Constants.Strings["elide.notifications.dapClientMissing.install"]) {
+          override fun actionPerformed(e: AnActionEvent, n: Notification) {
+            installAndEnable(e.project, setOf(PluginId.getId("com.redhat.devtools.lsp4ij"))) { n.expire() }
           }
         },
       )

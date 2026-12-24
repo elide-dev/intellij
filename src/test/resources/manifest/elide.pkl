@@ -1,7 +1,8 @@
 amends "elide:project.pkl"
 
-import "elide:Jvm.pkl" as Jvm
-import "elide:Sources.pkl" as Sources
+import "elide:jvm.pkl" as Jvm
+import "elide:sources.pkl" as Sources
+import "elide:nativeimage.pkl" as NativeImage
 
 name = "fixture"
 version = "1.0.0"
@@ -34,30 +35,31 @@ kotlin {
 }
 
 dependencies {
+  "maven:com.google.guava:guava:32.1.3-jre"
+  new Jvm.MavenPackage {
+    group = "org.slf4j"
+    name = "slf4j-api"
+    version = "2.0.13"
+  }
+}
+
+dependencyResolution {
   maven {
     localRepository = "custom/m2"
-    packages {
-      "com.google.guava:guava:32.1.3-jre"
-      new Jvm.MavenPackageSpec {
-        group = "org.slf4j"
-        name = "slf4j-api"
-        version = "2.0.13"
-      }
-    }
-    testPackages {
-      "org.junit.jupiter:junit-jupiter:5.11.0"
-    }
   }
 }
 
 sources {
-  ["main"] = new Jvm.JvmSourceSetSpec {
+  ["main"] = new Sources.SourceSetSpec {
     paths { "src/main/kotlin/**/*.kt" }
     resources {
-      ["res"] = "src/main/resources/**"
+      new { from = "src/main/resources/**"; into = "res" }
     }
   }
-  ["test"] = "src/test/kotlin/**/*.kt"
+  ["test"] = new Sources.SourceSetSpec {
+    paths { "src/test/kotlin/**/*.kt" }
+    dependencies { "maven:org.junit.jupiter:junit-jupiter:5.11.0" }
+  }
   ["samples"] = new Sources.SourceSetSpec {
     type = "example"
     paths { "samples/**/*.kt" }
@@ -69,5 +71,13 @@ artifacts {
     name = "fixture.jar"
     main = "fixture.MainKt"
     dependsOn { "main" }
+  }
+  ["bin"] = new NativeImage.NativeImage {
+    name = "fixture-bin"
+    entrypoint = "fixture.MainKt"
+  }
+  ["shared"] = new NativeImage.NativeImage {
+    name = "libfixture"
+    type = "library"
   }
 }

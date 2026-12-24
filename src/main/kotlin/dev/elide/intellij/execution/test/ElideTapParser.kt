@@ -56,6 +56,8 @@ internal sealed interface ElideTapEvent {
     val reason: String?,
     val message: String?,
     val detail: List<String>,
+    /** The runner's error code from the block's `severity` key, or `null` when it carried none. */
+    val severity: String? = null,
   ) : ElideTapEvent
 
   /** The run's plan, `1..N`, which Elide writes once every test has settled. */
@@ -91,10 +93,11 @@ internal class ElideTapParser {
     var inBlock: Boolean = false
     var inDetail: Boolean = false
     var message: String? = null
+    var severity: String? = null
     val detail: MutableList<String> = mutableListOf()
 
     fun toEvent(): ElideTapEvent.Result =
-      ElideTapEvent.Result(label, outcome, reason, message, detail.toList())
+      ElideTapEvent.Result(label, outcome, reason, message, detail.toList(), severity)
   }
 
   /** Decode every complete line in [chunk], emitting the events it yields to [emit] in stream order. */
@@ -169,7 +172,10 @@ internal class ElideTapParser {
         result.inDetail = false
         result.message = yamlScalar(text.removePrefix(MESSAGE_FIELD))
       }
-      // `severity` carries the runner's own error code; the tree shows the message and the detail lines instead
+      text.startsWith(SEVERITY_FIELD) -> {
+        result.inDetail = false
+        result.severity = yamlScalar(text.removePrefix(SEVERITY_FIELD))
+      }
       else -> result.inDetail = false
     }
     return true
@@ -251,6 +257,7 @@ internal class ElideTapParser {
     private const val BLOCK_START = "  ---"
     private const val BLOCK_END = "  ..."
     private const val MESSAGE_FIELD = "  message: "
+    private const val SEVERITY_FIELD = "  severity: "
     private const val DETAIL_FIELD = "  detail: |"
     private const val FIELD_INDENT = "  "
     private const val FIELD_VALUE_INDENT = "    "

@@ -70,3 +70,21 @@ class ElideCommandFailedException(
     }
   },
 )
+
+/** Raised when the effective Elide is older than the oldest release the plugin supports. */
+class UnsupportedElideVersionException(val found: String?) : ElidePluginException(
+  Constants.Strings["errors.unsupportedVersion", found ?: Constants.Strings["errors.unsupportedVersion.unknown"]],
+)
+
+/** Raised when a command needs Elide components that are not installed; `elide setup` installs them. */
+class MissingElideComponentException(val components: List<String>, val force: Boolean, val detail: String) :
+  ElidePluginException(detail)
+
+/** Raised when the project pins an Elide version that is not installed; `elide use` installs it. */
+class MissingPinnedElideException(val version: String, val detail: String) : ElidePluginException(detail)
+
+/** Raised when the project's `.elideversion` names no Elide version. */
+class InvalidElidePinException(val detail: String) : ElidePluginException(detail)
+
+/** Raised when the effective Elide does not satisfy the version the project manifest requires. */
+class ElideVersionRejectedException(val detail: String) : ElidePluginException(detail)

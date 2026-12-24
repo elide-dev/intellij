@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 /**
  * Pins which runs go to the Build window rather than the Run window.
  *
- * [ElideRunConfiguration.buildsArtifacts] decides it, and has to read the argument vector the way the task manager
+ * [ElideRunConfiguration.reportsToBuildView] decides it, and has to read the argument vector the way the task manager
  * runs it: a run misread as a build is published to a window that never raises itself for it, and a build misread
  * as a run shows up in the Run window with no tree.
  */
@@ -72,24 +72,25 @@ class ElideRunConfigurationBuildTest {
   }
 
   @Test fun `a build command line is a build, whichever flags it carries`() {
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf("build")))
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf("build", "compile", "--no-cache")))
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf("-p", "./app", "build", "app")))
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf("build", "test")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf("build")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf("build", "compile", "--no-cache")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf("-p", "./app", "build", "app")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf("build", "test")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf("check", "--fix")))
   }
 
   @Test fun `a task named by the project model is a build`() {
     // the tool window's "Run", task activation and keymap shortcuts execute a target by the name it carries in the
     // model, which reaches the CLI as `elide build <target>`
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf(":compile-kotlin-main")))
-    assertTrue(ElideRunConfiguration.buildsArtifacts(listOf(":app", "--no-cache")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf(":compile-kotlin-main")))
+    assertTrue(ElideRunConfiguration.reportsToBuildView(listOf(":app", "--no-cache")))
   }
 
   @Test fun `running, testing and an empty command line are not builds`() {
-    assertFalse(ElideRunConfiguration.buildsArtifacts(listOf("run", "src/main.kt")))
+    assertFalse(ElideRunConfiguration.reportsToBuildView(listOf("run", "src/main.kt")))
     // `elide build test` builds the testing task group; `elide test` runs the tests, and belongs to the test tree
-    assertFalse(ElideRunConfiguration.buildsArtifacts(listOf("test", "--reporter=tap")))
-    assertFalse(ElideRunConfiguration.buildsArtifacts(listOf("install")))
-    assertFalse(ElideRunConfiguration.buildsArtifacts(emptyList()))
+    assertFalse(ElideRunConfiguration.reportsToBuildView(listOf("test", "--reporter=tap")))
+    assertFalse(ElideRunConfiguration.reportsToBuildView(listOf("install")))
+    assertFalse(ElideRunConfiguration.reportsToBuildView(emptyList()))
   }
 }

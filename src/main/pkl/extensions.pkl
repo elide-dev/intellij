@@ -1,11 +1,19 @@
-/// Describes build extensions packaged by this project.
+/// Build extensions this project packages for other projects to load.
+///
+/// ```
+/// import "elide:extensions.pkl" as Extensions
+///
+/// artifacts {
+///   ["tasks"] = (Extensions.archive("src/tasks.ts")) { license = "MIT" }
+/// }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.extensions
 
-import "Artifacts.pkl" as _artifacts
-import "Base.pkl" as _common
+import "artifacts.pkl" as _artifacts
+import "base.pkl" as _common
 
-/// Declares an Elide build extension, packaged as an `.elx` archive.
+/// A build extension, packaged as an `.elx` archive.
 class ExtensionArchive extends _artifacts.Artifact {
   /// JavaScript or TypeScript module whose default export declares the extension's tasks, relative
   /// to the project root; packaged as the archive's entrypoint.
@@ -36,3 +44,6 @@ class ExtensionArchive extends _artifacts.Artifact {
   /// root. The entrypoint itself is always packaged.
   srcs: Listing<String> = new {}
 }
+
+/// An extension archive whose entrypoint is [script].
+function archive(script: _common.FilePath): ExtensionArchive = new { entrypoint = script }

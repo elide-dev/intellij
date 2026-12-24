@@ -1,49 +1,57 @@
-/// Base Elide types shared by all modules.
+/// Names, versions, paths and URLs the other modules type their properties with.
+///
+/// ```
+/// import "elide:base.pkl" as Base
+///
+/// local release: Base.SemanticVersion = "1.4.2"
+///
+/// version = release
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.base
 
-/// Semver-style version string.
+/// A semantic version: `1.4.2`, `2.0.0-rc.1` or `1.0.0+build.5`.
 typealias SemanticVersion = String(matches(
     Regex(#"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"#)
 ))
 
-/// Semver-style version range string.
+/// A semantic version, optionally after `^`, `~`, `>`, `>=`, `<` or `<=`: `^1.4.2`.
 typealias SemanticVersionRange = String(matches(
     Regex(#"^(\^|~|>|>=|<|<=)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?(?:-(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))?$"#)
 ))
 
-/// Special symbolic version string.
+/// A version named by what it is instead of by number.
 typealias SymbolicVersion = "latest" | "stable" | "snapshot"
 
-/// Specifies a package version string, which can be `latest`, or a specific semver, or a version range.
+/// Version of a package: an exact version, a range or a [SymbolicVersion].
 typealias PackageVersion = SymbolicVersion | SemanticVersionRange | SemanticVersion | String
 
-/// Typealias for a dependency repository name.
+/// Name a dependency repository is declared under.
 typealias RepositoryName = String
 
-/// Typealias for a dependency repository URL.
+/// URL of a dependency repository, such as `https://repo.example.com/releases`.
 typealias RepositoryUrl = Uri
 
-/// Expects a file path.
+/// Path of a file or directory, relative to the project root unless absolute.
 typealias FilePath = String
 
-/// Expects a shell command.
+/// Command line run by the shell, such as `elide run src/main.ts`.
 typealias ShellCommand = String
 
-/// Expects a domain name.
+/// A domain name, such as `docs.example.com`, or `localhost`.
 typealias DomainName = String(matches(
     Regex(#"^(?:(?:[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]\.)+[a-zA-Z]{2,}|localhost)$"#)
 ))
 
-/// Expects a file name.
+/// Name of a file, without a directory: no `/`, `\` or other character a file system reserves.
 typealias FileName = String(matches(
   Regex(#"^[^\\/:*?"<>|\r\n]+$"#)
 ))
 
-/// Expects a binary name.
+/// Name of an executable.
 typealias BinName = String
 
-/// Defines a universal Package URL (purl) string format.
+/// A package URL (purl), such as `pkg:npm/react@19.0.0`.
 typealias Purl = String(matches(
   Regex(#"^pkg:[a-zA-Z][a-zA-Z0-9+.-]*\/[a-zA-Z0-9._-]+(?:@[a-zA-Z0-9._-]+)?(?:\/[^?#]*)?(?:\?[^#]*)?(?:#.*)?$"#)
 ))

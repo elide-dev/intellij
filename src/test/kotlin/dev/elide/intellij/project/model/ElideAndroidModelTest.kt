@@ -34,7 +34,7 @@ class ElideAndroidModelTest {
     }
     val manifest = ProjectModule(
       kotlin = null,
-      name = "android-app", android = AndroidSettings(compileSdk = 36),
+      name = "android-app", android = AndroidSettings(namespace = "example.app", compileSdk = 36),
       artifacts = mapOf("library" to AndroidAar()),
     )
     val platform = root.resolve("sdk/platforms/android-36/android.jar").toString()
@@ -69,14 +69,36 @@ class ElideAndroidModelTest {
     assertEquals(setOf(sources.toString()), library.getPaths(LibraryPathType.SOURCE).toSet())
   }
 
-  @Test fun `staged sibling classes resolve to modules not external libraries`() {
+  @Test fun `staged sibling classes resolve to modules not external libraries`() = assertStagedSibling(".dev/android")
+
+  @Test fun `staged sibling classes in a task tree resolve to modules`() =
+    assertStagedSibling(".dev/out/android-classes-api/trees/t0123456789abcdef01234567/android")
+
+  @Test fun `workspace member generated sources come from its plain task tree`() {
+    val tree = "t0123456789abcdef01234567"
+    val task = root.resolve("app/.dev/out/compile-java-main")
+    val generated = task.resolve("trees/$tree/jvm/generated-sources/main/java").createDirectories()
+    task.resolve("latest.tree").writeText(tree)
+    val app = ElideResolvedProject.of(root.resolve("app"), ProjectModule(
+      kotlin = null, name = "app", sources = mapOf("main" to SourceSetSpec(paths = listOf("src/**"))),
+    ))
+    val node = ElideProjectModel.buildModel(ElideResolvedWorkspace(
+      ElideResolvedProject.of(root, ProjectModule(kotlin = null, name = "ws")), listOf(app),
+    ))
+    val module = ExternalSystemApiUtil.getChildren(node, ProjectKeys.MODULE).single { it.data.externalName == "app.main" }
+    val paths = ExternalSystemApiUtil.getChildren(module, ProjectKeys.CONTENT_ROOT)
+      .flatMap { it.data.getPaths(ExternalSystemSourceType.SOURCE_GENERATED) }.map { it.path }
+    assertTrue(generated.toString() in paths, "$paths")
+  }
+
+  private fun assertStagedSibling(stage: String) {
     val library = ProjectModule(
       kotlin = null,
-      name = "library", android = AndroidSettings(compileSdk = 36),
+      name = "library", android = AndroidSettings(namespace = "example.app", compileSdk = 36),
       sources = mapOf("main" to SourceSetSpec(paths = listOf("src/main/**")), "extra" to SourceSetSpec(paths = listOf("src/extra/**"))),
       artifacts = mapOf("api" to AndroidAar(name = "published.aar", sources = listOf("extra"))),
     )
-    val staged = root.resolve("library/.dev/android/api/classes.jar").toString()
+    val staged = root.resolve("library/$stage/api/classes.jar").toString()
     val app = ElideResolvedProject.of(root.resolve("app"), ProjectModule(
       kotlin = null,
       name = "app", sources = mapOf("main" to SourceSetSpec(paths = listOf("src/**"))),

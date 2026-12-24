@@ -5,20 +5,21 @@ package dev.elide.tooling.manifest.project
 import dev.elide.tooling.manifest.android.AndroidSettings
 import dev.elide.tooling.manifest.artifacts.Artifact
 import dev.elide.tooling.manifest.coverage.CoverageSettings
+import dev.elide.tooling.manifest.dependencies.DependencyEntry
 import dev.elide.tooling.manifest.dev.DevSettings
 import dev.elide.tooling.manifest.engine.EngineSettings
+import dev.elide.tooling.manifest.flags.FlagsSettings
+import dev.elide.tooling.manifest.ios.IosSettings
 import dev.elide.tooling.manifest.javascript.JavaScriptSettings
 import dev.elide.tooling.manifest.jvm.JvmSettings
-import dev.elide.tooling.manifest.jvm.MavenDependencies
-import dev.elide.tooling.manifest.jvm.MicronautDependencies
-import dev.elide.tooling.manifest.jvm.SpringDependencies
+import dev.elide.tooling.manifest.jvm.MavenResolutionPolicy
 import dev.elide.tooling.manifest.kotlin.KotlinSettings
 import dev.elide.tooling.manifest.nativeimage.NativeImageSettings
 import dev.elide.tooling.manifest.opentelemetry.OpenTelemetrySettings
 import dev.elide.tooling.manifest.publishing.PublishingSettings
 import dev.elide.tooling.manifest.sources.SourceSet
 import dev.elide.tooling.manifest.testing.Testing
-import dev.elide.tooling.manifest.toolchain.ToolchainSettings
+import dev.elide.tooling.manifest.toolchain.ToolSpec
 import dev.elide.tooling.manifest.web.WebSettings
 import kotlin.Any
 import kotlin.Long
@@ -43,29 +44,39 @@ import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
 /**
- * Describes an Elide project and its dependencies, build, distribution, and runtime configuration.
+ * The project manifest. An `elide.pkl` amends this module; the others are imported beside it.
+ *
+ * ```
+ * amends "elide:project.pkl"
+ *
+ * import "elide:jvm.pkl" as Jvm
+ *
+ * name = "shop"
+ * dependencies { "maven:com.google.code.gson:gson:2.13.1" }
+ * artifacts { ["jar"] = Jvm.jar() }
+ * ```
  */
 @Serializable
 @SerialName("elide.project.Project")
 public data class ProjectModule(
   /**
-   * A name for the project.
+   * Name of the project; artifacts, packages and sibling projects refer to it.
    */
   public val name: String? = null,
   /**
-   * Version of the project.
+   * Version of the project, which packages and archives carry.
    */
   public val version: String? = null,
   /**
-   * Optional description for the project, displayed when published as a package.
+   * What the project is, written into the packages it publishes.
    */
   public val description: String? = null,
   /**
-   * Relative path to the source file evaluated by the runtime on startup.
+   * Files `elide run` runs when it is given none, relative to the project root.
    */
   public val entrypoint: List<String>? = null,
   /**
-   * Script mappings; each entry is a name and a script to run.
+   * Shell commands by name, which `elide run <name>` runs.
    */
   public val scripts: Map<String, String> = emptyMap(),
   /**
@@ -75,9 +86,9 @@ public data class ProjectModule(
    * build's extension API, or a `.elx` package carrying one. The tasks it declares join the
    * project's task graph alongside Elide's own.
    *
-   * An entry is a path relative to the project root — which it may not resolve outside of, nor
-   * outside the workspace root when this project is a member — or a [BuildExtensionSource] Elide
-   * fetches and caches: a `url:`, an `npm:` package or a `maven:` artifact.
+   * An entry is a [BuildExtensionSource]: a `file:` path relative to the project root — which it
+   * may not resolve outside of, nor outside the workspace root when this project is a member — or
+   * a source Elide fetches and caches: a `url:`, an `npm:` package or a `maven:` artifact.
    *
    * An entry that takes settings is amended in place; the settings reach that extension alone. A
    * fetched entry may also pin the digest of the bytes it expects ([ExtensionSpec.integrity]).
@@ -90,14 +101,14 @@ public data class ProjectModule(
    * import "tools/Codegen.pkl"
    *
    * extensions {
-   *   "tools/lint.ts"
-   *   "tools/codegen.js"
-   *   "tools/checks.elx"
+   *   "file:tools/lint.ts"
+   *   "file:tools/codegen.js"
+   *   "file:tools/checks.elx"
    *   "npm:@acme/build-tasks@1.4.0"
    *   "maven:com.acme:build-tasks:1.4.0"
    *   "url:https://downloads.example.com/protoc-tasks-1.4.0.elx"
    *   new {
-   *     from = "tools/protoc.ts"
+   *     from = "file:tools/protoc.ts"
    *     config {
    *       version = "25.1"
    *       plugins = new Listing { "grpc" }
@@ -116,60 +127,137 @@ public data class ProjectModule(
    */
   public val extensions: List<BuildExtension> = emptyList(),
   /**
-   * Dependency resolution configuration.
+   * What the project depends on: one listing, the same a source set writes in its own
+   * `dependencies`. An entry is one of:
+   *
+   * - a tagged string: `"maven:group:artifact:version"`, `"file:libs/x.jar"`,
+   *   `"url:https://host/libs/x.jar"`, `"github:owner/repo#v1.2.3"`, `"npm:name@range"` or
+   *   `"pypi:requirement"`;
+   * - a `Jvm.MavenPackage`, a Maven coordinate built from values;
+   * - a `project("…")` reference to what another project of the same workspace builds;
+   * - a helper call of `elide:dependencies.pkl`, `deps.compileOnly(…)`, whose requests share a use
+   *   (`deps.modulePath`, `deps.compileOnly`, `deps.runtimeOnly`, `deps.annotationProcessor`,
+   *   `deps.kotlinCompilerPlugin`, `deps.rewriteRecipe`, `deps.npmDev`, `deps.pythonExtra("name", …)`) and a
+   *   selection of the runs they reach (`deps.hostTests`, `deps.instrumentedTests`,
+   *   `deps.nativeCompilations`, `deps.tests`);
+   * - a recipe: `Jvm.SpringBoot`, `Jvm.Micronaut`, or an Android one (`Android.androidx(…)`);
+   * - an `Ios.SwiftPackage`: a Swift package Xcode resolves, in a project declaring `ios`. On the
+   *   project's listing or an iOS source set's holding Swift, never in a group.
+   *
+   * A project-owned entry reaches every source set of the project, narrowed by its selection.
+   *
+   * ```
+   * import "elide:dependencies.pkl" as deps
+   *
+   * dependencies {
+   *   "maven:org.slf4j:slf4j-api:2.0.17"
+   *   "npm:marked@^15"
+   *   deps.hostTests("maven:org.assertj:assertj-core:3.27.3")
+   *   deps.hostTests.runtimeOnly("maven:org.junit.platform:junit-platform-launcher:1.13.4")
+   * }
+   * ```
    */
-  public val dependencies: Dependencies = Dependencies(),
+  public val dependencies: List<DependencyEntry> = emptyList(),
   /**
-   * Configure JVM runtime settings.
+   * How dependencies resolve: policy, never a dependency.
+   */
+  public val dependencyResolution: DependencyResolution = DependencyResolution(),
+  /**
+   * JVM settings: main class, Java release, flags and compiler.
    */
   public val jvm: JvmSettings? = null,
   /**
-   * Configure Kotlin language settings.
+   * Kotlin settings: language version, compiler options, features and toolchain.
    *
    * An Android project (one declaring [android]) defaults `kotlinx`, `defaultPlugins` and `reflection`
    * off: whatever they put on the runtime classpath is dexed into the app, and none of it is something
-   * an Android app is assumed to use. Declaring a feature turns it back on.
+   * an Android app is assumed to use. Declaring a feature turns it back on. It turns `parcelize` on,
+   * and defaults `compilerOptions.jvmTarget` to 17, the bytecode level `d8` and the Android Gradle
+   * Plugin expect.
+   *
+   * An iOS project (one declaring [ios] and not [android]) defaults `kotlinx`, `defaultPlugins` and
+   * `reflection` off the same way: Kotlin/Native compiles none of them.
    */
   public val kotlin: KotlinSettings?,
   /**
-   * Configure JavaScript language settings.
+   * JavaScript language settings.
    */
   public val javascript: JavaScriptSettings? = null,
   /**
-   * Configure the Android SDK this project builds against.
+   * Android settings: SDK, namespace, API levels and devices.
    */
   public val android: AndroidSettings? = null,
   /**
-   * Project-wide settings for the Native Image compiler.
+   * iOS settings: bundle identifier, deployment target and simulator.
+   */
+  public val ios: IosSettings? = null,
+  /**
+   * Reachability metadata every native image of the project takes unless its own `options` set it.
    */
   public val nativeImage: NativeImageSettings? = null,
   /**
-   * Configuration for the execution engine.
+   * How many application contexts a server starts.
    */
   public val engine: EngineSettings? = null,
   /**
-   * OpenTelemetry traces, metrics, logs, and profiles; off unless destinations are configured here or in the environment.
+   * OpenTelemetry traces, metrics, logs, and profiles; off unless destinations are configured here or in the
+   * environment.
    */
   public val opentelemetry: OpenTelemetrySettings? = null,
+  /**
+   * Feature-flag settings. Flags themselves live in `flags.pcf`.
+   */
+  public val flags: FlagsSettings? = null,
   /**
    * Top-level project sources definition.
    *
    * Left empty, a project's source sets are the ones its layout implies: `src/main` (or `src`) as
    * `main`, `src/test` (or `test`) as `test`, with `src/<name>/<language>` roots and
    * `src/<name>/resources` honored when present. Declaring a name here replaces the convention for
-   * that name; see `elide:Sources.pkl`.
+   * that name; see `elide:sources.pkl`.
    */
   public val sources: Map<String, SourceSet> = emptyMap(),
   /**
-   * Development settings for this project.
+   * Where the source is hosted, the project's MCP server and editor types.
    */
   public val dev: DevSettings = DevSettings(),
   /**
-   * Toolchain settings for this project.
+   * This project's toolchain: the Elide versions it accepts and the tools Elide downloads, verifies and links
+   * for it, in the order their directories are put on `PATH`.
+   *
+   * `["elide"]` is a version or range the running Elide must satisfy; a build under any other fails. Every
+   * other entry is a managed tool at one exact version. Builds, `elide install` and `elide toolchain install`
+   * install them, and the digests of what was downloaded are pinned in the lockfile. Build extensions, JVM
+   * tasks, project scripts and `elide toolchain exec` see them on `PATH`, with their `env` and the project's
+   * `JAVA_HOME`.
+   *
+   * `java` is a JDK release, Temurin by default (`21.0.5+11`) or another distribution named before the version
+   * (`oracle-`, `graalvm-`, `graalvm-community-`, `openjdk-`, `zulu-`, as in `zulu-21.0.5`), or `"bundled"` (the
+   * default: the JDK Elide ships) or `"system"` (the environment's `JAVA_HOME`); it is the JDK Elide's JVM tasks
+   * use. `rust` is installed by `rustup`. Workspace members inherit the root's tools; a member's entry wins by name.
+   *
+   * ```
+   * toolchain {
+   *   ["elide"] = ">=1.6.0"
+   *   ["node"] = "24.11.0"
+   *   ["bun"] = "1.3.0"
+   *   ["java"] = "21.0.5+11"            // Temurin; "zulu-21.0.5"; or "system" / "bundled"
+   *   ["rust"] { version = "nightly-2026-10-09"; components { "rust-src" }; targets { "x86_64-unknown-linux-musl" } }
+   *   ["github:rhysd/actionlint"] = "1.7.12"
+   *   ["github:elide-dev/elide"] { version = "1.6.4+20261116"; tag = "1.6.4+20261116" }
+   *   ["protoc"] {
+   *     version = "25.1"
+   *     platforms {
+   *       ["macos-arm64"] { url = "https://example.com/protoc-25.1-osx-aarch_64.zip" }
+   *       ["linux-amd64"] { url = "https://example.com/protoc-25.1-linux-x86_64.zip"; integrity = "sha256-…" }
+   *     }
+   *   }
+   * }
+   * ```
    */
-  public val toolchain: ToolchainSettings = ToolchainSettings(),
+  public val toolchain: Map<String, ToolSpec> = emptyMap(),
   /**
-   * Artifacts to be produced by this project.
+   * What the project builds, by name: JARs, applications, images, sites and archives.
    */
   public val artifacts: Map<String, Artifact> = emptyMap(),
   /**
@@ -177,11 +265,11 @@ public data class ProjectModule(
    */
   public val publishing: PublishingSettings = PublishingSettings(),
   /**
-   * Settings which apply to web-based projects and applications.
+   * CSS, HTML and browser settings of the sites and bundles this project builds.
    */
   public val web: WebSettings? = WebSettings(),
   /**
-   * Settings for testing features
+   * Test reports, and containers the tests share.
    */
   public val testing: Testing = Testing(),
   /**
@@ -201,9 +289,10 @@ public data class ProjectModule(
 @SerialName("elide.project.ExtensionSpec")
 public data class ExtensionSpec(
   /**
-   * Where the extension module or archive comes from: a path relative to the project root, or a
-   * `url:`, `npm:` or `maven:` source Elide fetches. A path may not resolve outside the project
-   * root, or outside the workspace root when this project is a workspace member.
+   * Where the extension module or archive comes from: a `file:` path relative to the project
+   * root, or a `url:`, `npm:` or `maven:` source Elide fetches. A `file:` path may not resolve
+   * outside the project root, or outside the workspace root when this project is a workspace
+   * member.
    */
   public val from: String,
   /**
@@ -219,6 +308,11 @@ public data class ExtensionSpec(
    */
   public val integrity: String? = null,
   /**
+   * Registry an `npm:` extension is fetched from; absent takes Elide's `npm.pkg.st` proxy, or
+   * `ELIDE_PKGST_NPM_ENDPOINT` when set.
+   */
+  public val registry: String? = null,
+  /**
    * Settings for this extension, carried through the manifest unchanged; the extension reads
    * this block as `ctx.config`.
    */
@@ -226,68 +320,15 @@ public data class ExtensionSpec(
 ) : BuildExtension
 
 /**
- * Configuration for NPM dependency resolution.
+ * Resolution policy by provider; `maven` is the one defined.
  */
 @Serializable
-@SerialName("elide.project.NpmDependencies")
-public data class NpmDependencies(
+@SerialName("elide.project.DependencyResolution")
+public data class DependencyResolution(
   /**
-   * A list of NPM packages to install for this project.
+   * Versions, repositories, exclusions and substitutions for Maven graphs.
    */
-  public val packages: List<String> = emptyList(),
-  /**
-   * A list of NPM packages to make available at dev-time only.
-   */
-  public val devPackages: List<String> = emptyList(),
-  /**
-   * Registry `npm:` build extensions are fetched from; defaults to Elide's `npm.pkg.st` proxy, or
-   * to `ELIDE_PKGST_NPM_ENDPOINT` when that is set. NPM package dependencies do not read it.
-   */
-  public val registry: String? = null,
-)
-
-/**
- * Configuration for PyPI dependency resolution.
- */
-@Serializable
-@SerialName("elide.project.PypiDependencies")
-public data class PypiDependencies(
-  /**
-   * A list of PyPI packages to install for this project.
-   */
-  public val packages: List<String> = emptyList(),
-  /**
-   * Optional PyPI dependency groups.
-   */
-  public val optionalPackages: Map<String, List<String>> = emptyMap(),
-)
-
-/**
- * Dependency resolution configuration.
- */
-@Serializable
-@SerialName("elide.project.Dependencies")
-public data class Dependencies(
-  /**
-   * Configure JVM dependencies using Maven.
-   */
-  public val maven: MavenDependencies = MavenDependencies(),
-  /**
-   * Configure JavaScript dependencies using NPM.
-   */
-  public val npm: NpmDependencies = NpmDependencies(),
-  /**
-   * Configure Python dependencies using PyPI.
-   */
-  public val pypi: PypiDependencies = PypiDependencies(),
-  /**
-   * Configure Spring Boot starters; expands into `maven` at manifest parse time.
-   */
-  public val spring: SpringDependencies? = null,
-  /**
-   * Micronaut core modules and the matching annotation processor.
-   */
-  public val micronaut: MicronautDependencies? = null,
+  public val maven: MavenResolutionPolicy = MavenResolutionPolicy(),
 )
 
 /**
@@ -303,17 +344,17 @@ public data class WorkspaceSettings(
 )
 
 /**
- * Name of a script within the project's configuration.
+ * Name `elide run <name>` runs a script by.
  */
 public typealias ScriptName = String
 
 /**
- * Entrypoint definition.
+ * Files `elide run` runs when it is given none.
  */
 public typealias Entrypoint = List<String>
 
 /**
- * A feature set grouping build tasks and other capabilities.
+ * A language, by the name of its feature set.
  */
 @Serializable
 @SerialName("elide.project.FeatureSet")
@@ -327,24 +368,22 @@ public enum class FeatureSet {
 }
 
 /**
- * A script entry: a shell command, a path to a file to run, or a plain string.
+ * Shell command a script runs.
  */
 public typealias ScriptValue = String
 
 /**
- * Where a build extension comes from: a path relative to the project root, or `scheme:rest`
- * naming something to fetch.
+ * Where a build extension comes from: a tagged string, as a dependency request is written.
  *
- * A path names a JavaScript or TypeScript module whose default export declares build tasks, or a
- * `.elx` package carrying one. The three schemes fetch exactly one of those:
- *
+ * - `file:tools/tasks.ts` names a JavaScript or TypeScript module whose default export declares
+ *   build tasks, or a `.elx` package carrying one, by a path relative to the project root.
  * - `url:https://…/tasks.elx` downloads the file the URL names.
  * - `npm:@scope/tasks@1.2.3` resolves a package tarball through the npm registry.
- * - `maven:group:artifact:1.2.3` resolves one artifact against the `maven.repositories` this
- *   manifest configures, with the usual `[:packaging[:classifier]]` in between.
+ * - `maven:group:artifact:1.2.3` resolves one artifact against the repositories of
+ *   `dependencyResolution.maven`, with the usual `[:packaging[:classifier]]` in between.
  *
- * A remote version must be pinned to one exact release; ranges, dist-tags and `-SNAPSHOT` are
- * rejected. Only those three schemes are reserved, so anything else is a path.
+ * The tag is the text before the first colon, in lowercase exactly. A fetched source names one
+ * exact release; ranges, dist-tags and `-SNAPSHOT` are rejected.
  */
 public typealias BuildExtensionSource = String
 
@@ -390,13 +429,3 @@ public sealed interface BuildExtension {
  * Represents a major version of the Elide project manifest format, used to indicate breaking changes.
  */
 public typealias ManifestVersion = Long
-
-/**
- * NPM package dependency specifier, such as `react@19.0.0` or `@scope/package@1.0.0`.
- */
-public typealias NpmPackageDependency = String
-
-/**
- * PyPI package dependency specifier, such as `six==1.17.0` or `requests>=2`.
- */
-public typealias PypiPackageDependency = String

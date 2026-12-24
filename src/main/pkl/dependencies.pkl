@@ -1,0 +1,419 @@
+/// Dependency declarations, as a project or a source set writes them in its `dependencies`
+/// listing.
+///
+/// ```
+/// import "elide:dependencies.pkl" as deps
+///
+/// dependencies {
+///   "maven:org.slf4j:slf4j-api:2.0.17"
+///   deps.compileOnly("maven:org.jetbrains:annotations:26.0.2")
+///   deps.hostTests("maven:org.assertj:assertj-core:3.27.3")
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.dependencies
+
+import "artifacts.pkl" as artifacts
+
+/// A Maven coordinate, such as `com.google.guava:guava:33.4.8-jre`.
+///
+/// Accepts `group:artifact`, `group:artifact:version`, the Gradle 4-part
+/// `group:artifact:version:classifier`, and the Aether 5-part
+/// `group:artifact:extension:classifier:version` (2–5 colon-separated segments).
+typealias MavenCoordinate = String(matches(
+    Regex(#"^[a-zA-Z0-9_\-.]+(\.[a-zA-Z0-9_\-.]+)*:[a-zA-Z0-9_\-.]+(\:[a-zA-Z0-9_\-.]+){0,3}$"#)
+))
+
+/// A use by name. A manifest writes one as a helper of this module: `deps.compileOnly(…)`.
+typealias DependencyUseKind =
+  "modulePath" | "compileOnly" | "runtimeOnly" | "annotationProcessor" | "kotlinCompilerPlugin"
+  | "rewriteRecipe" | "javascriptDev" | "pythonExtra" | "taskInputs"
+
+/// What the requests of a group are for, which decides what they reach: one of `deps.modulePath`,
+/// `deps.compileOnly`, `deps.runtimeOnly`, `deps.annotationProcessor`, `deps.kotlinCompilerPlugin` and
+/// `deps.rewriteRecipe` for Maven requests, `deps.npmDev` for `npm:` requests, and
+/// `deps.pythonExtra("name", …)` for `pypi:` requests.
+class DependencyUse {
+  /// The use this value stands for.
+  kind: DependencyUseKind
+
+  /// Name of the optional dependency group; set by `deps.pythonExtra` alone.
+  extra: String(!isEmpty)?
+
+  /// Name of the project-local Maven input group; set by `deps.taskInputs` alone.
+  group: String(!isEmpty)?
+}
+
+/// A selection by name. A manifest writes one as a helper of this module: `deps.hostTests(…)`.
+typealias DependencySelectionKind = "jvmHostTests" | "androidInstrumentedTests" | "kotlinNative" | "tests"
+
+/// Which runs or compilations the requests of a group reach: `deps.hostTests` (tests run on the host
+/// JVM), `deps.instrumentedTests` (tests run from an Android test APK),
+/// `deps.nativeCompilations` (the Kotlin/Native compilations of a project declaring `ios`) or
+/// `deps.tests` (every test run of the project: the host JVM's, an Android test APK's and
+/// Kotlin/Native tests). A selection narrows what its owner reaches and never widens it.
+class DependencySelection {
+  /// The selection this value stands for.
+  kind: DependencySelectionKind
+}
+
+/// A request written as values instead of a tagged string.
+abstract class StructuredRequest
+
+/// Local Kotlin/Native libraries, indexed by the exact compilation target.
+abstract class NativeLibraryRequest extends StructuredRequest {
+  /// Tagged `.klib` paths relative to the declaring manifest. Only reached targets need a file.
+  files: Mapping<
+    String(this == "ios_arm64" || this == "ios_simulator_arm64"),
+    String(startsWith("file:"), length > 5, endsWith(".klib"))
+  >(!isEmpty)
+}
+
+/// A typed entry that expands to Maven requests: `Jvm.SpringBoot`, `Jvm.Micronaut` and
+/// `Android.Libraries`, which the `Android.androidx(…)` family of functions builds. A recipe is an
+/// entry of a listing, never a member of a group.
+abstract class DependencyRecipe
+
+/// A package the build tool of one platform resolves. `Ios.SwiftPackage` is the one defined. It is
+/// an entry of the project's listing or of the listing of an iOS source set holding Swift: never
+/// inside a `deps.…(…)` call, so it takes no use and no selection.
+abstract class PlatformPackage
+
+/// One dependency asked for:
+///
+/// - `"maven:group:artifact:version"`: a Maven coordinate, spelled as Maven spells it after the
+///   tag, packaging and classifier included. The version may be left out when a pin, the
+///   workspace root, a graph upstream or a BOM decides it.
+/// - `"file:libs/x.jar"`: one local artifact, relative to the manifest that declares it, with no
+///   dependencies of its own.
+/// - `"url:https://host/libs/x.jar"`: one file fetched over `https`, or `http` from this machine,
+///   with no dependencies of its own; its SHA-256 is recorded in the lockfile when first fetched
+///   and checked on every build.
+/// - `"github:owner/repo#v1.2.3"`: one JAR attached to the GitHub release tagged `v1.2.3`, with no
+///   dependencies of its own: the release's only JAR, or the asset named after the tag
+///   (`#v1.2.3:name.jar`, `*` matching any run of characters). Its SHA-256 is locked as a `url:`
+///   file's is; a branch or `latest` is refused.
+/// - `"npm:name@range"` and `"pypi:requirement"`: a package for the project's JavaScript or Python,
+///   declared on the project only.
+/// - `"pkg:npm/name@version"`, `"pkg:maven/group/artifact@version"` and `"pkg:pypi/name@version"`:
+///   a package URL, pinned to its version, standing for the `npm:`, `maven:` or `pypi:` request
+///   it names. A Maven package URL takes the `classifier` and `type` qualifiers.
+/// - a `Jvm.MavenPackage`: a Maven coordinate built from values.
+/// - a `Kotlin.NativeLibrary`: local `.klib` files indexed by Kotlin/Native target.
+/// - `project("core")`: what another project of the same workspace builds.
+///
+/// The tag is the text before the first colon, in lowercase exactly. Nothing after it is trimmed
+/// or guessed at.
+typealias DependencyRequest = String | StructuredRequest | artifacts.ProjectArtifact
+
+/// Requests that share a use and a selection: what a `deps.…(…)` call builds.
+class DependencyGroup {
+  /// What the requests are for; absent, they are ordinary libraries on the compile and runtime
+  /// paths, or ordinary npm and PyPI packages.
+  use: DependencyUse?
+
+  /// Which runs the requests reach: `deps.hostTests`, `deps.instrumentedTests`,
+  /// `deps.nativeCompilations` (the Kotlin/Native compilations of a project declaring `ios`) or
+  /// `deps.tests` (every test run of the project: the host JVM's, an Android test APK's and
+  /// Kotlin/Native tests); absent, every run the owner reaches. Applies to Maven, `file:`, `url:`
+  /// and project requests, and not to a tool's use.
+  consumers: DependencySelection?
+
+  /// The requests of this group. A group holds no group and no recipe.
+  requests: Listing<DependencyRequest> = new {
+    default = (_) ->
+      throw("""
+        A `deps.…(…)` call holds tagged strings, structured requests and `project("…")`
+        references. It does not hold another call or a recipe; name the type of any other entry.
+        """)
+  }
+}
+
+/// One entry of a `dependencies` listing: a request, a group of requests sharing a use and a
+/// selection, a recipe, or a platform package (`Ios.SwiftPackage`). A group is written as a `deps.…(…)` call.
+typealias DependencyEntry =
+  String | DependencyGroup | StructuredRequest | artifacts.ProjectArtifact | DependencyRecipe | PlatformPackage
+
+/// What a helper takes: one request, a `new { … }` block of requests, which may hold `when` and
+/// `for`, or a `List` of requests.
+typealias Requests = *Listing<DependencyRequest> | DependencyRequest | List<DependencyRequest>
+
+/// The group of [x] under the use [u] and the selection [s].
+local const function group(x: Requests, u: DependencyUse?, s: DependencySelection?): DependencyGroup = new {
+  use = u
+  consumers = s
+  requests = if (x is Listing) x else if (x is List) x.toListing() else List(x).toListing()
+}
+
+/// Use: on the compile path only.
+function compileOnly(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "compileOnly" }, null)
+
+/// Use: on the runtime path only.
+function runtimeOnly(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "runtimeOnly" }, null)
+
+/// Use: on the module path and the compile path.
+function modulePath(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "modulePath" }, null)
+
+/// Use: on the annotation processor path of the compilation that owns it.
+function annotationProcessor(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "annotationProcessor" }, null)
+
+/// Use: on the Kotlin compiler's plugin path of the compilations that load it: every JVM compilation of the
+/// project, or a source set's own.
+function kotlinCompilerPlugin(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "kotlinCompilerPlugin" }, null)
+
+/// Use: a recipe of the source-rewrite tool. Declared on the project, never on a source set.
+function rewriteRecipe(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "rewriteRecipe" }, null)
+
+/// Use: an npm package for development only, as `devDependencies` names one.
+function npmDev(x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "javascriptDev" }, null)
+
+/// Use: a member of the optional dependency group [name], as `[project.optional-dependencies]`
+/// names one.
+function pythonExtra(name: String(!isEmpty), x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "pythonExtra"; extra = name }, null)
+
+/// Use: Maven artifacts resolved on their own, for the build-extension tasks that select [name].
+function taskInputs(name: String(!isEmpty), x: Requests): DependencyGroup =
+  group(x, new DependencyUse { kind = "taskInputs"; group = name }, null)
+
+/// The uses a selection's libraries take, written after the selection: `deps.hostTests.compileOnly(…)`.
+class Audience {
+  /// The selection of every group this builds.
+  hidden selection: DependencySelection
+
+  /// Use: on the compile path only.
+  function compileOnly(x: Requests): DependencyGroup =
+    group(x, new DependencyUse { kind = "compileOnly" }, selection)
+
+  /// Use: on the runtime path only.
+  function runtimeOnly(x: Requests): DependencyGroup =
+    group(x, new DependencyUse { kind = "runtimeOnly" }, selection)
+
+  /// Use: on the module path and the compile path.
+  function modulePath(x: Requests): DependencyGroup =
+    group(x, new DependencyUse { kind = "modulePath" }, selection)
+}
+
+/// `deps.tests` followed by a use: `deps.tests.runtimeOnly(…)`.
+hidden const tests: Audience = new { selection = new DependencySelection { kind = "tests" } }
+
+/// Selection: every test run of the project, wherever it executes: test sets on the host JVM, an
+/// Android test APK and Kotlin/Native tests. A request under it must resolve for each of them.
+function tests(x: Requests): DependencyGroup =
+  group(x, null, new DependencySelection { kind = "tests" })
+
+/// `deps.hostTests` followed by a use: `deps.hostTests.runtimeOnly(…)`.
+hidden const hostTests: Audience = new { selection = new DependencySelection { kind = "jvmHostTests" } }
+
+/// Selection: test runs on the host JVM.
+function hostTests(x: Requests): DependencyGroup =
+  group(x, null, new DependencySelection { kind = "jvmHostTests" })
+
+/// `deps.instrumentedTests` followed by a use: `deps.instrumentedTests.runtimeOnly(…)`.
+hidden const instrumentedTests: Audience = new { selection = new DependencySelection { kind = "androidInstrumentedTests" } }
+
+/// Selection: test runs from an Android test APK, on a device or emulator.
+function instrumentedTests(x: Requests): DependencyGroup =
+  group(x, null, new DependencySelection { kind = "androidInstrumentedTests" })
+
+/// Selection: the Kotlin/Native compilations of a project declaring `ios`, and nothing built for the JVM or
+/// Android. Declared on the project or a source set; narrows its owner's reach and takes no use.
+function nativeCompilations(x: Requests): DependencyGroup =
+  group(x, null, new DependencySelection { kind = "kotlinNative" })
+
+/// Tags a request string may open with, whoever owns the listing.
+const local tags: List<String> = List("maven", "file", "url", "github", "npm", "pypi", "pkg")
+
+/// A package URL: its type, the path holding the namespace, name and version, its qualifiers and
+/// its subpath.
+const local packageUrl: Regex = Regex(#"pkg:/*([^/?#]+)/([^?#]*)(?:\?([^#]*))?(?:#(.*))?"#)
+
+/// The package URL types a listing accepts, each with the qualifiers it takes.
+const local packageUrlQualifiers: Map<String, List<String>> =
+  Map("npm", List(), "maven", List("classifier", "type"), "pypi", List())
+
+/// What a package URL in a listing is written as.
+const local packageUrlForms: String =
+  "`pkg:npm/name@version`, `pkg:maven/group/artifact@version` or `pkg:pypi/name@version`"
+
+/// The ecosystem [request] names: its tag, or the type of a package URL; `null` for a package URL
+/// of a type no listing accepts.
+const local function ecosystem(request: String): String? =
+  let (tag = request.split(":").first)
+    if (tag != "pkg") tag
+    else
+      let (type = packageUrl.matchEntire(request)?.groups?.getOrNull(1)?.value?.toLowerCase())
+        if (type != null && packageUrlQualifiers.containsKey(type)) type else null
+
+/// Why [request], a package URL of a type a listing accepts, is refused; `null` when it is not.
+const local function packageUrlProblem(request: String): String? =
+  let (match = packageUrl.matchEntire(request)!!)
+    let (type = match.groups[1]!!.value.toLowerCase())
+      let (path = match.groups[2]!!.value)
+        let (query = match.groups[3]?.value ?? "")
+          let (at = path.lastIndexOfOrNull("@"))
+            if (request.matches(Regex(#".*%(?![0-9A-Fa-f]{2}).*"#)))
+              "has a `%` that does not begin a percent-encoded byte"
+            else if (match.groups[4] != null)
+              "has a subpath (`#…`); a dependency names a whole package"
+            else if (at == null || path.drop(at + 1).isEmpty || path.drop(at + 1).contains("/"))
+              "names no version. A package URL pins one exact version after `@`"
+            else if (type == "maven" && path.take(at).split("/").filter((it) -> !it.isEmpty).length != 2)
+              "does not name a Maven group and artifact: `pkg:maven/group/artifact@version`"
+            else
+              let (extra = query.split("&").filter((it) -> !it.isEmpty)
+                .map((it) -> it.split("=").first.toLowerCase())
+                .filter((it) -> !packageUrlQualifiers[type]!!.contains(it)))
+                if (extra.isEmpty) null
+                else if (packageUrlQualifiers[type]!!.isEmpty)
+                  "has the qualifier `\(extra.first)`; an npm or PyPI package URL takes none"
+                else
+                  "has the qualifier `\(extra.first)`; a Maven package URL takes `classifier` and `type` alone"
+
+/// An absolute `http`/`https` URL naming a host and ending in a file name: a last path segment
+/// holding a character other than `.`.
+const local fileUrl: Regex = Regex(#"(?i)https?://[^/?#\s]+(?:/[^/?#\s]*)*/[^/?#\s]*[^/?#\s.][^/?#\s]*(?:[?#]\S*)?"#)
+
+/// What follows `github:`: `owner/repo#tag`, then optionally `:asset`, the tag as Git allows it.
+const local githubRelease: Regex =
+  Regex(#"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}#[^\s~^:?*\[\\]+(?::[^/\\\s]+)?"#)
+
+/// True when [ref], what follows `github:`, names a release tag that is not `latest`.
+const local function isPinnedGithub(ref: String): Boolean =
+  let (hash = ref.indexOfOrNull("#"))
+    hash != null && (let (tag = ref.drop(hash + 1).split(":").first) !tag.isEmpty && tag.toLowerCase() != "latest")
+
+/// The name a manifest writes [kind] as.
+const local function useName(kind: DependencyUseKind): String =
+  if (kind == "modulePath") "deps.modulePath"
+  else if (kind == "compileOnly") "deps.compileOnly"
+  else if (kind == "runtimeOnly") "deps.runtimeOnly"
+  else if (kind == "annotationProcessor") "deps.annotationProcessor"
+  else if (kind == "kotlinCompilerPlugin") "deps.kotlinCompilerPlugin"
+  else if (kind == "rewriteRecipe") "deps.rewriteRecipe"
+  else if (kind == "javascriptDev") "deps.npmDev"
+  else if (kind == "taskInputs") "deps.taskInputs"
+  else "deps.pythonExtra"
+
+/// The name a manifest writes the selection [kind] as.
+const local function selectionName(kind: DependencySelectionKind): String =
+  if (kind == "tests") "deps.tests"
+  else if (kind == "jvmHostTests") "deps.hostTests"
+  else if (kind == "androidInstrumentedTests") "deps.instrumentedTests"
+  else "deps.nativeCompilations"
+
+/// Uses that load a tool into a compilation or a build step: no selection applies to them.
+const local toolUses: List<String> = List("annotationProcessor", "kotlinCompilerPlugin", "rewriteRecipe", "taskInputs")
+
+/// True when [request], written at [site] under [use] and [consumers], is one its owner may
+/// declare; [ownedBySet] is true for a source set's listing.
+const local function isRequest(
+  request: DependencyRequest,
+  site: String,
+  ownedBySet: Boolean,
+  use: DependencyUse?,
+  consumers: DependencySelection?
+): Boolean =
+  let (text = if (request is String) "\"\(request)\"" else request.getClass().simpleName)
+    let (written = if (request is String) request.split(":").first else null)
+    let (tag = if (request is String) ecosystem(request) else null)
+      if (request is NativeLibraryRequest && use != null)
+        throw("\(site): `Kotlin.NativeLibrary` is an ordinary native library: write it outside `\(useName(use.kind))(…)`.")
+      else if (use?.kind == "taskInputs" && ((request is String && tag != "maven") || request is artifacts.ProjectArtifact))
+        throw("\(site): \(text): `deps.taskInputs` accepts Maven requests only.")
+      else if (request is NativeLibraryRequest && consumers != null && consumers.kind != "kotlinNative")
+        throw("\(site): `Kotlin.NativeLibrary` reaches Kotlin/Native compilations alone: write it outside `\(selectionName(consumers.kind))(…)`, or under `deps.nativeCompilations(…)`.")
+      else if (written == "pkg" && tag == null)
+        throw("""
+          \(site): "\(request)" is not a package URL Elide installs. Write \(packageUrlForms).
+          """)
+      else if (request is String && (!request.contains(":") || !tags.contains(written)))
+        if (ownedBySet)
+          throw("""
+            \(site): "\(request)" does not say where it comes from. Write `maven:group:artifact:version`, `pkg:maven/group/artifact@version`, `file:path/to.jar`, `url:https://host/path/to.jar` or `github:owner/repo#tag`.
+            """)
+        else
+          throw("""
+            \(site): "\(request)" does not say where it comes from. Write `maven:group:artifact:version`, `npm:name@range`, `pypi:requirement`, `file:path/to.jar`, `url:https://host/path/to.jar`, `github:owner/repo#tag`, or a package URL: \(packageUrlForms).
+            """)
+      else if (request is String && request.length == written!!.length + 1)
+        throw("\(site): \"\(request)\" names nothing after `\(written):`.")
+      else if (written == "pkg" && packageUrlProblem(request as String) != null)
+        throw("\(site): \"\(request)\" \(packageUrlProblem(request)).")
+      else if (written == "url" && !(request as String).drop(4).matches(fileUrl))
+        throw("\(site): \"\(request)\" does not name a file to fetch. Write `url:` and an absolute `http` or `https` URL ending in a file name: `url:https://host/path/to.jar`.")
+      else if (written == "github" && !isPinnedGithub((request as String).drop(7)))
+        throw("\(site): \"\(request)\" names no fixed release. Write the release tag after `#`: `github:owner/repo#v1.2.3`; a branch or `latest` is refused.")
+      else if (written == "github" && !(request as String).drop(7).matches(githubRelease))
+        throw("\(site): \"\(request)\" does not name a GitHub release JAR. Write `github:owner/repo#tag`, or `github:owner/repo#tag:name.jar` to choose among several JARs.")
+      else if (ownedBySet && (tag == "npm" || tag == "pypi"))
+        throw("\(site): \"\(request)\": npm and PyPI dependencies are declared on the project.")
+      else if (written == "maven" && !((request as String).drop(6) is MavenCoordinate))
+        throw("""
+          \(site): "\(request)" is not a Maven coordinate. Write `maven:group:artifact[:version]`, with packaging and classifier as Maven spells them.
+          """)
+      else if (tag == "npm" && use != null && use.kind != "javascriptDev")
+        throw("\(site): \"\(request)\": an npm package takes no use, or `deps.npmDev`.")
+      else if (tag == "pypi" && use != null && use.kind != "pythonExtra")
+        throw("\(site): \"\(request)\": a PyPI package takes no use, or `deps.pythonExtra(\"name\", …)`.")
+      else if ((tag == "npm" || tag == "pypi") && consumers != null)
+        throw("""
+          \(site): "\(request)": `\(selectionName(consumers.kind))` selects among JVM, Android and Kotlin/Native test runs and Kotlin/Native compilations; npm and PyPI packages take no selection.
+          """)
+      else if (tag != "npm" && tag != "pypi" && use?.kind == "javascriptDev")
+        throw("\(site): \(text): `deps.npmDev` applies to `npm:` entries only.")
+      else if (tag != "npm" && tag != "pypi" && use?.kind == "pythonExtra")
+        throw("\(site): \(text): `deps.pythonExtra` applies to `pypi:` entries only.")
+      else true
+
+/// True when every entry of [entries], the listing written at [site], is one its owner may declare.
+const local function isListing(entries: Listing<DependencyEntry>, site: String, ownedBySet: Boolean): Boolean =
+  entries.toList().foldIndexed(true, (index, held, entry) ->
+    held && (
+      if (entry is DependencyGroup)
+        if (entry.use?.kind == "taskInputs" && ownedBySet)
+          throw("\(site)[\(index)]: `deps.taskInputs` is declared on the project.")
+        else if (entry.use?.kind == "taskInputs" && entry.use.group == null)
+          throw("\(site)[\(index)]: `deps.taskInputs` requires a non-empty group name.")
+        else if (entry.use?.kind == "taskInputs" && entry.requests.isEmpty)
+          throw("\(site)[\(index)]: `deps.taskInputs` requires non-empty requests.")
+        else if (ownedBySet && entry.use?.kind == "rewriteRecipe")
+          throw("""
+            \(site)[\(index)]: `deps.rewriteRecipe` is declared on the project: the rewrite tool loads one set of recipes for every source set.
+            """)
+        else if (entry.consumers != null && entry.use != null && toolUses.contains(entry.use.kind))
+          throw("""
+            \(site)[\(index)]: `\(selectionName(entry.consumers.kind))` does not apply to `\(useName(entry.use.kind))`: a tool is loaded by its compilation whatever runs.\(if (entry.use.kind != "rewriteRecipe") " Declare it in the listing of the source set whose compilation loads it." else "")
+            """)
+        else if (entry.consumers?.kind == "kotlinNative" && entry.use != null)
+          throw("""
+            \(site)[\(index)]: `deps.nativeCompilations` selects ordinary libraries: it takes no use.
+            """)
+        else
+          entry.requests.toList().foldIndexed(true, (member, ok, request) ->
+            ok && isRequest(request, "\(site)[\(index)].requests[\(member)]", ownedBySet, entry.use, entry.consumers)
+          )
+      else if (entry is PlatformPackage) true
+      else if (entry is DependencyRecipe) true
+      else isRequest(entry, "\(site)[\(index)]", ownedBySet, null, null)
+    )
+  )
+
+/// True when every entry of [entries], the project's listing written at [site], is one a project
+/// may declare.
+@Unlisted
+const function isProjectListing(entries: Listing<DependencyEntry>, site: String): Boolean =
+  isListing(entries, site, false)
+
+/// True when every entry of [entries], a source set's listing written at [site], is one a source
+/// set may own.
+@Unlisted
+const function isSourceSetListing(entries: Listing<DependencyEntry>, site: String): Boolean =
+  isListing(entries, site, true)

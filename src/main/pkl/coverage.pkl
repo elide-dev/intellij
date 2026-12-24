@@ -1,0 +1,131 @@
+/// Code coverage: what is collected, which reports are written and the minimum a test run must reach.
+///
+/// ```
+/// import "elide:coverage.pkl" as Coverage
+///
+/// coverage {
+///   enabled = true
+///   jvm { reports { Coverage.htmlReport() } }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.coverage
+
+/// A coverage report in one format.
+abstract class CoverageReport {
+  /// Name of the report; its format's unless set.
+  name: String
+}
+
+/// Report format written by the JVM collector (JaCoCo).
+abstract class JvmCoverageReport extends CoverageReport
+
+/// JVM coverage as HTML pages.
+class HtmlCoverageReport extends JvmCoverageReport {
+  /// Name of the report.
+  name = "html"
+}
+
+/// JVM coverage as XML.
+class XmlCoverageReport extends JvmCoverageReport {
+  /// Name of the report.
+  name = "xml"
+}
+
+/// JVM coverage as CSV.
+class CsvCoverageReport extends JvmCoverageReport {
+  /// Name of the report.
+  name = "csv"
+}
+
+/// A coverage ratio: covered over total, from `0.0` (nothing) to `1.0` (everything).
+typealias CoverageRatio = Float(isBetween(0.0, 1.0))
+
+/// Minimum JVM coverage for `elide test` to pass, over every analyzed class in the run. Unset
+/// ratios are not enforced; a set one fails the run when coverage is missing or measured nothing.
+class JvmCoverageMinimum {
+  /// Minimum ratio of covered lines.
+  line: CoverageRatio?
+
+  /// Minimum ratio of covered branches.
+  branch: CoverageRatio?
+}
+
+/// Minimum guest JavaScript/TypeScript coverage for `elide test` to pass. Unset ratios are not
+/// enforced; a set one fails the run when coverage is missing or measured nothing.
+class JsCoverageMinimum {
+  /// Minimum ratio of covered lines.
+  line: CoverageRatio?
+}
+
+/// Minimum guest Python coverage for `elide test` to pass. Unset ratios are not enforced; a set one
+/// fails the run when coverage is missing or measured nothing.
+class PythonCoverageMinimum {
+  /// Minimum ratio of covered lines.
+  line: CoverageRatio?
+}
+
+/// Settings for JVM coverage, collected by JaCoCo.
+class JvmCoverageSettings {
+  /// Coverage reports to be generated; each collecting task writes them under its own report root.
+  reports: Listing<JvmCoverageReport> = new {}
+
+  /// Class-name patterns the agent must not instrument, in JaCoCo's own syntax (`*` and `?`
+  /// wildcards). Generated and build-time-only code belongs here: instrumenting it costs startup
+  /// and reports coverage nothing can exercise.
+  excludes: Listing<String> = new {}
+
+  /// Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+  minimum: JvmCoverageMinimum = new {}
+}
+
+/// Settings for guest JavaScript/TypeScript coverage.
+class JsCoverageSettings {
+  /// Source roots to report coverage for; empty reports everything under the project root.
+  paths: Listing<String> = new {}
+
+  /// Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+  minimum: JsCoverageMinimum = new {}
+}
+
+/// Settings for guest Python coverage. Virtual environments, installed packages and the standard
+/// library are never reported.
+class PythonCoverageSettings {
+  /// Source roots to report coverage for; empty reports everything under the project root.
+  paths: Listing<String> = new {}
+
+  /// Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+  minimum: PythonCoverageMinimum = new {}
+}
+
+/// Task kinds which collect coverage once it is enabled.
+typealias CoverageScope = "tests" | "runs" | "all"
+
+/// Coverage settings for a project, independent of the task that measures it.
+class CoverageSettings {
+  /// Whether coverage is collected. Off by default: enable it here, or pass `--coverage`.
+  enabled: Boolean = false
+
+  /// Which tasks collect when [enabled]. Instrumenting a program run forks a JVM and attaches an
+  /// agent, which a project reporting coverage for its tests never asked to pay for, so `tests` is
+  /// the default; `--coverage` always collects from whichever task it was passed to.
+  scope: CoverageScope = "tests"
+
+  /// Reports, exclusions and minimum for JVM code.
+  jvm: JvmCoverageSettings = new {}
+
+  /// Source roots and minimum for JavaScript and TypeScript.
+  js: JsCoverageSettings = new {}
+
+  /// Source roots and minimum for Python.
+  python: PythonCoverageSettings = new {}
+}
+
+/// A JVM coverage report as HTML pages.
+function htmlReport() = new HtmlCoverageReport { }
+
+/// A JVM coverage report as XML.
+function xmlReport() = new XmlCoverageReport { }
+
+/// A JVM coverage report as CSV.
+function csvReport() = new CsvCoverageReport { }

@@ -22,7 +22,7 @@
 # Elide release that changes the manifest format, and commit the result.
 #
 # Only the model and its kotlinx.serialization accessories are generated; the Pkl decoders are not,
-# because the plugin never evaluates Pkl itself -- it shells out to `elide manifest` and decodes the
+# because the plugin never evaluates Pkl itself -- it shells out to `elide project export` and decodes the
 # JSON that command emits. That output is produced by this exact schema, so the two agree by
 # construction.
 #
@@ -72,7 +72,7 @@ if [[ -n "$SCHEMA_DIR" ]]; then
   fi
 elif [[ -z "$SCHEMA_BASE" ]]; then
   if [[ -z "$SCHEMA_VERSION" ]]; then
-    SCHEMA_VERSION="$(sed -n 's/^[[:space:]]*"elideVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    SCHEMA_VERSION="$(sed -n 's/^[[:space:]]*"schemaVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
       "$GENERATED_DIR/schema.json")"
   fi
   if [[ -z "$SCHEMA_VERSION" ]]; then
@@ -108,30 +108,14 @@ if [[ -n "$SCHEMA_DIR" ]]; then
   echo "Staging manifest schema from $SCHEMA_DIR..."
   cp "$SCHEMA_DIR"/*.pkl "$STAGE/pkl/"
 
-  # The published index this mode stands in for carries the series and the entrypoint of the schema,
-  # neither of which is derivable from the module sources; they are properties of the publication,
-  # so they are carried over from the provenance of the sources being replaced.
-  previous() { sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" \
-    "$GENERATED_DIR/schema.json"; }
-
-  manifest_version="$(sed -n 's/^[[:space:]]*"manifestVersion"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' \
-    "$GENERATED_DIR/schema.json")"
-  entrypoint="$(previous entrypoint)"
   min_pkl_version="$(sed -n 's/.*minPklVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
     "$STAGE/pkl/project.pkl")"
 
-  if [[ -z "$manifest_version" || -z "$entrypoint" ]]; then
-    echo "error: $GENERATED_DIR/schema.json carries no series to generate a local index from" >&2
-    exit 1
-  fi
-
   {
     echo "{"
-    echo "  \"manifestVersion\": $manifest_version,"
-    echo "  \"elideVersion\": \"$SCHEMA_VERSION\","
+    echo "  \"schemaVersion\": \"$SCHEMA_VERSION\","
     echo "  \"minPklVersion\": \"$min_pkl_version\","
-    echo "  \"entrypoint\": \"$entrypoint\","
-    echo "  \"source\": \"checkout\","
+    echo "  \"entrypoint\": \"/$SCHEMA_VERSION/project.pkl\","
     echo "  \"modules\": {"
 
     separator=""
@@ -164,7 +148,7 @@ else
     curl -fsSL "$SCHEMA_BASE$module" -o "$STAGE/pkl/$module"
 
     # Each module is pinned by the index's digest: a truncated or substituted download must not reach
-    # the generator, since the model's compatibility with `elide manifest` rests on this exact schema.
+    # the generator, since the model's compatibility with `elide project export` rests on this exact schema.
     digest="$(sha256 "$STAGE/pkl/$module")"
     if ! grep -q "\"$digest\"" "$STAGE/schema.json"; then
       echo "error: $module does not match its digest in the schema index ($digest)" >&2

@@ -30,6 +30,10 @@ import dev.elide.intellij.execution.build.ElideBuildEventPublisher
 import dev.elide.intellij.project.model.buildCommandLine
 import dev.elide.intellij.settings.ElideExecutionSettings
 import dev.elide.intellij.ui.ElideNotifications
+import dev.elide.intellij.ElideCommandFailedException
+import dev.elide.intellij.cli.ElideFailures
+import dev.elide.intellij.cli.ElideCli
+import dev.elide.intellij.execution.report.ElideReports
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -93,6 +97,12 @@ class ElideTaskManager : ExternalSystemTaskManager<ElideExecutionSettings> {
             }
           }
         } finally {
+          // `elide check` writes SARIF by default; its findings become diagnostics of the run
+          val hint = progress.reportHint
+          if (hint != null && ElideCli.parse(arguments).command == ElideCli.CHECK) {
+            ElideReports.report(hint.runDir(workDir), "check", "sarif")
+              ?.let { progress.publishFindings(ElideReports.sarif(it, workDir)) }
+          }
           // a failed or cancelled run reports the reason on its way out, and that reason is the last thing the log
           // holds: publishing it is what puts a build that never got as far as a step on the tree
           progress.flush()
@@ -100,6 +110,10 @@ class ElideTaskManager : ExternalSystemTaskManager<ElideExecutionSettings> {
       } catch (cause: InvalidElideHomeException) {
         ElideNotifications.notifyInvalidElideHome(id.findProject())
         throw cause
+      } catch (cause: ElideCommandFailedException) {
+        val classified = ElideFailures.classify(cause) ?: throw cause
+        ElideNotifications.notifyEnvironment(id.findProject(), projectPath, classified)
+        throw classified
       } finally {
         runningTasks.remove(id)
       }

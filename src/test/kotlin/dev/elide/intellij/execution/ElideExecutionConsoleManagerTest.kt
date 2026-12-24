@@ -50,7 +50,8 @@ class ElideExecutionConsoleManagerTest {
     // the filter is what the run's own console and the console beside each node of its build tree are filtered
     // with: the platform installs it from here and from nowhere else
     val filters = ElideExecutionConsoleManager().getCustomExecutionFilters(projectFixture.get(), build, null)
-    assertIs<ElideSourceLinkFilter>(filters.single())
+    assertIs<ElideSourceLinkFilter>(filters.first())
+    assertIs<dev.elide.intellij.execution.report.ElideReportLinkFilter>(filters.last())
   }
 
   @Test fun `a test run is left to the console that owns the test tree`() {

@@ -66,7 +66,7 @@ class ElideRunConfigurationDebugTest {
   @Test fun `a debugged test run is still rendered as a test tree`() {
     val commandLine = ElideRunConfiguration.debugCommandLine(listOf("test", "-t", "MyTest"))
 
-    assertEquals(listOf("test", "--debugger", "--reporter=tap", "-t", "MyTest"), commandLine)
+    assertEquals(listOf("test", "--debugger", "--reporter=tap", "--report=html,junit,json", "-t", "MyTest"), commandLine)
     assertTrue(ElideRunConfiguration.emitsTap(commandLine))
   }
 

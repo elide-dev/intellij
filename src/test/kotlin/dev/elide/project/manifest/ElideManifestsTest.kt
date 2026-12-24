@@ -14,13 +14,12 @@ package dev.elide.project.manifest
 
 import dev.elide.tooling.manifest.android.AndroidApk
 import dev.elide.tooling.manifest.extensions.ExtensionArchive
-import dev.elide.tooling.manifest.base.PackageVersion
 import dev.elide.tooling.manifest.jvm.Jar
 import dev.elide.tooling.manifest.sources.SourceSetSpec
 import dev.elide.tooling.manifest.sources.ResourceRoot
 import dev.elide.tooling.manifest.jvm.JvmTargetLevel
-import dev.elide.tooling.manifest.jvm.MavenPackageDependency
-import dev.elide.tooling.manifest.jvm.MavenPackageSpec
+import dev.elide.tooling.manifest.dependencies.DependencyEntry
+import dev.elide.tooling.manifest.jvm.MavenPackage
 import dev.elide.tooling.manifest.kotlin.KotlinLanguageTargets
 import dev.elide.tooling.manifest.project.BuildExtension
 import dev.elide.tooling.manifest.project.ExtensionSpec
@@ -34,9 +33,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Pins the contract the plugin depends on: the JSON `elide manifest` prints decodes into the generated model.
+ * Pins the contract the plugin depends on: the JSON `elide project export` prints decodes into the generated model.
  *
- * The fixture in `src/test/resources/manifest` is verbatim `elide manifest` output for the manifest beside it, so a
+ * The fixture in `src/test/resources/manifest` is verbatim `elide project export` output for the manifest beside it, so a
  * regenerated model which stops understanding the CLI's discriminators, union encodings, or property names fails here
  * rather than at project import time.
  */
@@ -55,22 +54,22 @@ class ElideManifestsTest {
     assertEquals(mapOf("hello" to "echo hi"), manifest.scripts)
   }
 
-  @Test fun `decodes maven dependencies in both declared shapes`() {
-    val maven = manifest.dependencies.maven
-    assertEquals("custom/m2", maven.localRepository)
-    assertEquals(2, maven.packages.size)
+  @Test fun `decodes the dependency listings and resolution policy`() {
+    assertEquals("custom/m2", manifest.dependencyResolution.maven.localRepository)
+    assertEquals(2, manifest.dependencies.size)
 
-    val coordinate = assertIs<MavenPackageDependency.OfString>(maven.packages[0])
-    assertEquals("com.google.guava:guava:32.1.3-jre", coordinate.value)
+    val coordinate = assertIs<DependencyEntry.OfString>(manifest.dependencies[0])
+    assertEquals("maven:com.google.guava:guava:32.1.3-jre", coordinate.value)
 
-    val structural = assertIs<MavenPackageSpec>(maven.packages[1])
+    val structural = assertIs<MavenPackage>(manifest.dependencies[1])
     assertEquals("org.slf4j", structural.group)
     assertEquals("slf4j-api", structural.name)
-    assertEquals("2.0.13", assertIs<PackageVersion.OfString>(structural.version).value)
+    assertEquals("2.0.13", structural.version)
     assertNull(structural.classifier)
 
-    val testPackage = assertIs<MavenPackageDependency.OfString>(maven.testPackages.single())
-    assertEquals("org.junit.jupiter:junit-jupiter:5.11.0", testPackage.value)
+    val test = assertIs<SourceSetSpec>(manifest.sources.getValue("test"))
+    val testPackage = assertIs<DependencyEntry.OfString>(test.dependencies.single())
+    assertEquals("maven:org.junit.jupiter:junit-jupiter:5.11.0", testPackage.value)
   }
 
   @Test fun `decodes jvm settings and target levels`() {
@@ -111,13 +110,12 @@ class ElideManifestsTest {
     assertEquals(setOf("main", "test", "samples"), manifest.sources.keys)
 
     val main = assertIs<SourceSetSpec>(manifest.sources.getValue("main"))
-    assertEquals(SourceSetType.Source, main.type)
+    assertEquals(SourceSetType.Source, main.effectiveType("main"))
     assertEquals(listOf("src/main/kotlin/**/*.kt"), main.paths)
     assertEquals(listOf(ResourceRoot(from = "src/main/resources/**", into = "res")), main.resources)
 
-    // a bare glob carries no options, and takes the structural form's defaults
     val test = manifest.sources.getValue("test")
-    assertEquals(SourceSetType.Source, test.type)
+    assertEquals(SourceSetType.Test, test.effectiveType("test"))
     assertEquals(listOf("src/test/kotlin/**/*.kt"), test.paths)
     assertTrue(test.resources.isEmpty())
 
@@ -153,42 +151,11 @@ class ElideManifestsTest {
     assertEquals(listOf("main"), jar.dependsOn)
   }
 
-  @Test fun `decodes legacy resource maps on all resource entry owners`() {
-    val legacy = ElideManifests.parse(
-      """{
-        "sources": {
-          "jvm": {"@type":"elide.jvm.JvmSourceSetSpec","resources":{"classes":"jvm/**"}},
-          "base": {"@type":"elide.sources.SourceSetSpec","resources":{"":"shared/**"}},
-          "empty": {"@type":"elide.jvm.JvmSourceSetSpec","resources":{}}
-        },
-        "artifacts": {
-          "app": {"@type":"elide.jvm.Jar","resources":{"META-INF":"metadata/**","assets":"assets/**"}},
-          "empty": {"@type":"elide.jvm.Jar","resources":{}}
-        }
-      }""",
-    )
-    assertEquals(
-      listOf(ResourceRoot(from = "jvm/**", into = "classes")),
-      assertIs<SourceSetSpec>(legacy.sources.getValue("jvm")).resources,
-    )
-    assertEquals(
-      listOf(ResourceRoot(from = "shared/**", into = "")),
-      assertIs<SourceSetSpec>(legacy.sources.getValue("base")).resources,
-    )
-    assertEquals(listOf("jvm/**"), legacy.sources.getValue("jvm").resources)
-    assertTrue(assertIs<SourceSetSpec>(legacy.sources.getValue("empty")).resources.isEmpty())
-    assertEquals(
-      listOf(ResourceRoot(from = "metadata/**", into = "META-INF"), ResourceRoot(from = "assets/**", into = "assets")),
-      assertIs<Jar>(legacy.artifacts.getValue("app")).resources,
-    )
-    assertTrue(assertIs<Jar>(legacy.artifacts.getValue("empty")).resources.isEmpty())
-  }
-
-  @Test fun `resource normalization preserves current declarations and unrelated artifact subtypes`() {
+  @Test fun `decodes current resource declarations on every resource entry owner`() {
     val current = ElideManifests.parse(
       """{
         "sources": {
-          "jvm": {"@type":"elide.jvm.JvmSourceSetSpec","resources":[
+          "jvm": {"@type":"elide.sources.SourceSetSpec","resources":[
             {"@type":"elide.sources.ResourceEntry.OfString","value":"config"}
           ]}
         },

@@ -13,7 +13,7 @@
 package dev.elide.intellij.cli
 
 /**
- * Schema of the Elide command line interface, as of Elide `1.6.3`.
+ * Schema of the Elide command line interface, as of Elide `1.7.0`.
  *
  * Everything the plugin needs to know about the shape of an `elide` invocation lives here: which commands exist, which
  * flags they accept, how those flags take their values, and which token of an argument vector names the command. The
@@ -470,6 +470,19 @@ object ElideCli {
     descriptionKey = "cli.command.format",
   )
 
+  /** `elide check`: runs the project's linters, formatters and type checkers, reporting findings. */
+  val CHECK: Command = Command(
+    name = "check",
+    flags = listOf(
+      Flag("fix", descriptionKey = "cli.flag.check.fix"),
+      Flag("fix-unsafe", descriptionKey = "cli.flag.check.fix-unsafe"),
+      Flag("only", value = FlagValue.REQUIRED, repeatable = true, descriptionKey = "cli.flag.check.only"),
+      Flag("report", value = FlagValue.REQUIRED, descriptionKey = "cli.flag.check.report"),
+      Flag("no-report", descriptionKey = "cli.flag.check.no-report"),
+    ),
+    descriptionKey = "cli.command.check",
+  )
+
   /** `elide project`: interrogates the current project. */
   val PROJECT: Command = Command(
     name = "project",
@@ -527,6 +540,7 @@ object ElideCli {
     INSTALL,
     BUILD,
     TEST,
+    CHECK,
     FORMAT,
     PROJECT,
     PYTHON,
@@ -551,7 +565,7 @@ object ElideCli {
    * of any flag that takes one as a separate token. A leading non-flag token that names no command is a file to run,
    * which yields a `null` [Invocation.command].
    */
-  fun parse(args: List<String>): Invocation {
+  fun parse(args: List<String>, lookup: (String) -> Command? = ::command): Invocation {
     val rootFlags = ROOT_ONLY_FLAGS + GLOBAL_FLAGS
     val passthroughIndex = args.indexOf(PASSTHROUGH)
 
@@ -567,7 +581,7 @@ object ElideCli {
         continue
       }
 
-      val command = command(token) ?: break
+      val command = lookup(token) ?: break
       return Invocation(command, index, passthroughIndex)
     }
 

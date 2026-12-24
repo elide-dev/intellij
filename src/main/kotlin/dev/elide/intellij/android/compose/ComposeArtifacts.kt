@@ -1,5 +1,6 @@
 package dev.elide.intellij.android.compose
 
+import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.project.manifest.dependencies
 import dev.elide.project.manifest.sourceSetsForArtifactOutput
 import java.nio.file.Files
@@ -26,14 +27,15 @@ internal object ComposeArtifacts {
     for (entry in entries) {
       val file = runCatching { Path.of(entry).toAbsolutePath().normalize() }.getOrNull() ?: continue
       if (!Files.isRegularFile(file) || !file.toString().endsWith(".jar")) continue
+      val logical = Path.of(ElideOutputs.logical(file.toString().replace('\\', '/')))
       for (project in inputs.modules.map { it.project }.distinctBy { it.root }) {
         val roots = setOf(project.root.toAbsolutePath().normalize(), project.root.toRealPath())
         val artifact = roots.firstNotNullOfOrNull { root ->
           val android = root.resolve(".dev/android")
           val jvm = root.resolve(".dev/artifacts")
           when {
-            file.startsWith(android) && android.relativize(file).nameCount == 2 && file.fileName.toString() == "classes.jar" -> android.relativize(file).getName(0).toString() to true
-            file.startsWith(jvm) && jvm.relativize(file).nameCount >= 2 -> jvm.relativize(file).getName(1).toString() to false
+            logical.startsWith(android) && android.relativize(logical).nameCount == 2 && logical.fileName.toString() == "classes.jar" -> android.relativize(logical).getName(0).toString() to true
+            logical.startsWith(jvm) && jvm.relativize(logical).nameCount >= 2 -> jvm.relativize(logical).getName(1).toString() to false
             else -> null
           }
         } ?: continue
@@ -43,7 +45,7 @@ internal object ComposeArtifacts {
           project.manifest.sources[name]?.dependencies(name)?.forEach(::include)
         }
         project.manifest.sourceSetsForArtifactOutput(artifact.first, artifact.second).forEach(::include)
-        val classes = sets.flatMap { set -> listOf("kotlin", "java").mapNotNull { language -> outputs[project.root.resolve(".dev/jvm/classes/$set/$language").toString()] } }
+        val classes = sets.flatMap { set -> listOf("kotlin", "java").mapNotNull { language -> outputs[project.classes(set, language).toString()] } }
         if (classes.isEmpty()) continue
         val hash = ComposeRuntime.hex(MessageDigest.getInstance("SHA-256").digest(file.toString().toByteArray())).take(16)
         val resources = directory.resolve("archive-resources/$hash.jar")

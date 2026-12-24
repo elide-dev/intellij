@@ -24,6 +24,16 @@ import kotlin.test.assertNull
 class ElideProjectModelTest {
   private val defaultRoot = ".dev/dependencies/m2/"
 
+  @Test fun `flag types off disables automatic type sync`() {
+    val project = ElideResolvedProject.of(
+      java.nio.file.Path.of("/projects/demo"),
+      dev.elide.tooling.manifest.project.ProjectModule(
+        kotlin = null, flags = dev.elide.tooling.manifest.flags.FlagsSettings(types = false),
+      ),
+    )
+    assertEquals(true, ElideProjectData.from(project, ElideResolvedWorkspace(project)).typesDisabled)
+  }
+
   @Test fun `parses coordinates from absolute repository paths`() {
     assertEquals(
       "com.google.guava:guava:32.1.3-jre",
@@ -84,5 +94,15 @@ class ElideProjectModelTest {
       )
     }
     assertNull(ElideProjectModel.explodedLibraryCoordinate("/project/.dev/android/app/classes.jar"))
+  }
+
+  @Test fun `exploded Android libraries in a task tree are named by coordinate`() {
+    assertEquals(
+      "androidx.core:core:1.13.0",
+      ElideProjectModel.parseLibraryName(
+        "/p/.dev/out/android-libraries/trees/t0123456789abcdef01234567/android/libraries/androidx/core/core/1.13.0/classes.jar",
+        defaultRoot,
+      ),
+    )
   }
 }

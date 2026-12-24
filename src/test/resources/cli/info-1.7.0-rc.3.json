@@ -1,0 +1,2660 @@
+{
+  "schemaVersion": 1,
+  "version": "1.7.0-rc.3",
+  "platform": {
+    "key": "macos-arm64",
+    "os": "macos",
+    "arch": "arm64",
+    "libc": "std"
+  },
+  "gc": "serial",
+  "formats": {
+    "reportsIndex": 1,
+    "sarif": "2.1.0",
+    "sarifFingerprint": "elide/v1"
+  },
+  "components": {
+    "cc-sdk": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": [
+        "llvm"
+      ]
+    },
+    "hotspot": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": [
+        "jdk"
+      ]
+    },
+    "jdk": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": []
+    },
+    "jvm": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": [
+        "jdk"
+      ]
+    },
+    "llvm": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": []
+    },
+    "media": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": []
+    },
+    "native-image": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": [
+        "hotspot",
+        "jvm",
+        "llvm"
+      ]
+    },
+    "nativetools": {
+      "kind": "group",
+      "availability": "installable",
+      "requires": [
+        "native-image"
+      ]
+    },
+    "python": {
+      "kind": "engine",
+      "availability": "installable",
+      "requires": []
+    },
+    "web": {
+      "kind": "library",
+      "availability": "installable",
+      "requires": [
+        "media"
+      ]
+    }
+  },
+  "globalFlags": [
+    {
+      "names": [
+        "--help-instruments"
+      ]
+    },
+    {
+      "names": [
+        "--jfr"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--jfr-settings"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--jitdump"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--heap-dump"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--heap-dump-on-oom"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--vmstat"
+      ]
+    },
+    {
+      "names": [
+        "--project",
+        "-p"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--format"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--out"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--env-file"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--properties-file"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--no-env"
+      ]
+    },
+    {
+      "names": [
+        "--no-properties"
+      ]
+    },
+    {
+      "names": [
+        "--debug"
+      ]
+    },
+    {
+      "names": [
+        "--verbose",
+        "-v"
+      ]
+    },
+    {
+      "names": [
+        "--quiet",
+        "-q"
+      ]
+    },
+    {
+      "names": [
+        "--max-mem"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--timeout"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--limit"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--snippet",
+        "--code",
+        "--eval",
+        "-s",
+        "-e"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--language",
+        "-l"
+      ],
+      "takesValue": true,
+      "choices": [
+        "javascript",
+        "typescript",
+        "python",
+        "kotlin",
+        "java"
+      ]
+    },
+    {
+      "names": [
+        "--color"
+      ]
+    },
+    {
+      "names": [
+        "--no-color"
+      ]
+    },
+    {
+      "names": [
+        "--version",
+        "-V"
+      ]
+    },
+    {
+      "names": [
+        "--help-all"
+      ]
+    },
+    {
+      "names": [
+        "--flag",
+        "-f"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--feature"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--allow-env"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--otel-endpoint"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--otel-provider"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--otel-protocol"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--otel-shutdown"
+      ],
+      "takesValue": true,
+      "choices": [
+        "sidecar",
+        "inline",
+        "drop"
+      ]
+    },
+    {
+      "names": [
+        "--no-otel"
+      ]
+    },
+    {
+      "names": [
+        "--progress"
+      ],
+      "takesValue": true,
+      "choices": [
+        "auto",
+        "plain",
+        "json"
+      ]
+    },
+    {
+      "names": [
+        "--sandbox"
+      ],
+      "takesValue": true,
+      "choices": [
+        "trusted",
+        "sandboxed",
+        "isolated"
+      ]
+    },
+    {
+      "names": [
+        "--allow-read"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--allow-write"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--allow-net"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--allow-run"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--deny-net"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--deny-run"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--fs-audit"
+      ]
+    },
+    {
+      "names": [
+        "--allow-threads"
+      ]
+    },
+    {
+      "names": [
+        "--interop"
+      ]
+    },
+    {
+      "names": [
+        "--conditions",
+        "-C"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--openssl-legacy-provider"
+      ]
+    },
+    {
+      "names": [
+        "--security-revert"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--allow-native"
+      ]
+    },
+    {
+      "names": [
+        "--no-native"
+      ]
+    },
+    {
+      "names": [
+        "--debugger"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--debugger-host"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--debugger-port"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--profiler"
+      ],
+      "takesValue": true,
+      "choices": [
+        "cputracing",
+        "cpusampling",
+        "memtracing"
+      ]
+    },
+    {
+      "names": [
+        "--coverage"
+      ],
+      "takesValue": true,
+      "choices": [
+        "auto"
+      ]
+    },
+    {
+      "names": [
+        "--insights"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--error-format"
+      ],
+      "takesValue": true,
+      "choices": [
+        "auto",
+        "pretty",
+        "plain"
+      ]
+    },
+    {
+      "names": [
+        "--abort-on-uncaught-exception"
+      ]
+    },
+    {
+      "names": [
+        "--redirect-warnings"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--crash"
+      ]
+    },
+    {
+      "names": [
+        "--use-version"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--ignore-version"
+      ]
+    },
+    {
+      "names": [
+        "--locale"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--vm",
+        "-X",
+        "-D"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "--transport"
+      ],
+      "takesValue": true,
+      "choices": [
+        "auto",
+        "nio",
+        "epoll",
+        "io_uring",
+        "kqueue",
+        "v2"
+      ]
+    },
+    {
+      "names": [
+        "--safe-close"
+      ]
+    },
+    {
+      "names": [
+        "--pkgst"
+      ]
+    },
+    {
+      "names": [
+        "--no-pkgst"
+      ]
+    },
+    {
+      "names": [
+        "-I"
+      ]
+    },
+    {
+      "names": [
+        "-B"
+      ]
+    },
+    {
+      "names": [
+        "-E"
+      ]
+    },
+    {
+      "names": [
+        "-S"
+      ]
+    },
+    {
+      "names": [
+        "-u"
+      ]
+    },
+    {
+      "names": [
+        "-P"
+      ]
+    },
+    {
+      "names": [
+        "-O"
+      ]
+    },
+    {
+      "names": [
+        "-b"
+      ]
+    },
+    {
+      "names": [
+        "-x"
+      ]
+    },
+    {
+      "names": [
+        "-W"
+      ],
+      "takesValue": true
+    },
+    {
+      "names": [
+        "-m"
+      ],
+      "takesValue": true
+    }
+  ],
+  "commands": {
+    "adopt": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--build"
+          ],
+          "takesValue": true,
+          "choices": [
+            "elide",
+            "existing"
+          ]
+        },
+        {
+          "names": [
+            "--harness"
+          ],
+          "takesValue": true,
+          "choices": [
+            "codex",
+            "claude",
+            "omp"
+          ]
+        },
+        {
+          "names": [
+            "--approval"
+          ],
+          "takesValue": true,
+          "choices": [
+            "auto-approve",
+            "manual-approve",
+            "yolo"
+          ]
+        },
+        {
+          "names": [
+            "--non-interactive"
+          ]
+        },
+        {
+          "names": [
+            "--log"
+          ]
+        },
+        {
+          "names": [
+            "--prompt-append"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "agent": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [],
+      "commands": {
+        "bug": {
+          "flags": [
+            {
+              "names": [
+                "--kind"
+              ],
+              "takesValue": true,
+              "choices": [
+                "bug",
+                "perf",
+                "expectation",
+                "feature"
+              ]
+            },
+            {
+              "names": [
+                "--json"
+              ]
+            }
+          ]
+        },
+        "diagnostics": {
+          "flags": [
+            {
+              "names": [
+                "--json"
+              ]
+            }
+          ]
+        },
+        "help": {
+          "flags": [
+            {
+              "names": [
+                "--lang",
+                "-l"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "perf": {
+          "flags": [
+            {
+              "names": [
+                "--runs"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--warmup"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--baseline"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--against"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--json"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "build": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--inspect",
+            "-i"
+          ]
+        },
+        {
+          "names": [
+            "--no-cache"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        },
+        {
+          "names": [
+            "--release"
+          ]
+        },
+        {
+          "names": [
+            "--rote-facts"
+          ]
+        },
+        {
+          "names": [
+            "--workers"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--max-errors"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true,
+          "choices": [
+            "text",
+            "json",
+            "sarif",
+            "github"
+          ]
+        },
+        {
+          "names": [
+            "--output",
+            "-o"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--portable"
+          ]
+        },
+        {
+          "names": [
+            "--report"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--report-dir"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--no-report"
+          ]
+        }
+      ]
+    },
+    "bundle": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--outdir",
+            "-o"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true,
+          "choices": [
+            "esm",
+            "cjs",
+            "iife"
+          ]
+        },
+        {
+          "names": [
+            "--platform"
+          ],
+          "takesValue": true,
+          "choices": [
+            "browser",
+            "node",
+            "neutral"
+          ]
+        },
+        {
+          "names": [
+            "--minify"
+          ]
+        },
+        {
+          "names": [
+            "--no-minify"
+          ]
+        },
+        {
+          "names": [
+            "--sourcemap"
+          ],
+          "takesValue": true,
+          "choices": [
+            "none",
+            "external",
+            "inline",
+            "hidden"
+          ]
+        },
+        {
+          "names": [
+            "--external"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--define"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--lib"
+          ]
+        },
+        {
+          "names": [
+            "--name"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--types"
+          ]
+        }
+      ]
+    },
+    "cc": {
+      "advanced": true,
+      "components": [
+        "llvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "check": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--fix"
+          ]
+        },
+        {
+          "names": [
+            "--fix-unsafe"
+          ]
+        },
+        {
+          "names": [
+            "--only"
+          ],
+          "takesValue": true,
+          "choices": [
+            "fmt",
+            "lint",
+            "types"
+          ]
+        },
+        {
+          "names": [
+            "--lang"
+          ],
+          "takesValue": true,
+          "choices": [
+            "javascript",
+            "typescript",
+            "python",
+            "java",
+            "kotlin"
+          ]
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true,
+          "choices": [
+            "text",
+            "json",
+            "sarif",
+            "github"
+          ]
+        },
+        {
+          "names": [
+            "--output",
+            "-o"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--fail-on"
+          ],
+          "takesValue": true,
+          "choices": [
+            "error",
+            "warning"
+          ]
+        },
+        {
+          "names": [
+            "--portable"
+          ]
+        },
+        {
+          "names": [
+            "--report"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--report-dir"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--no-report"
+          ]
+        },
+        {
+          "names": [
+            "--class-path"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--release"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "classpath": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--json"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        }
+      ]
+    },
+    "dev": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--contexts"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--host"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--port"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--no-tui"
+          ]
+        },
+        {
+          "names": [
+            "--no-watch"
+          ]
+        }
+      ]
+    },
+    "discord": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--print"
+          ]
+        }
+      ]
+    },
+    "flags": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--local"
+          ]
+        },
+        {
+          "names": [
+            "--output",
+            "-o"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--all"
+          ]
+        }
+      ]
+    },
+    "format": {
+      "aliases": [
+        "fmt"
+      ],
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--check"
+          ]
+        },
+        {
+          "names": [
+            "--lang"
+          ],
+          "takesValue": true,
+          "choices": [
+            "javascript",
+            "typescript",
+            "python",
+            "java",
+            "kotlin"
+          ]
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true,
+          "choices": [
+            "text",
+            "json",
+            "sarif",
+            "github"
+          ]
+        },
+        {
+          "names": [
+            "--output",
+            "-o"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--portable"
+          ]
+        },
+        {
+          "names": [
+            "--list-files"
+          ]
+        },
+        {
+          "names": [
+            "--list-diffs"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--install"
+          ]
+        }
+      ]
+    },
+    "help": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--width",
+            "-w"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--lang",
+            "-l"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--languages"
+          ]
+        },
+        {
+          "names": [
+            "--no-animation"
+          ]
+        },
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true,
+          "choices": [
+            "auto",
+            "interactive",
+            "markdown"
+          ]
+        }
+      ]
+    },
+    "index": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--offline"
+          ]
+        },
+        {
+          "names": [
+            "--layers"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "info": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--cargo-lockfile"
+          ]
+        },
+        {
+          "names": [
+            "--json"
+          ]
+        }
+      ]
+    },
+    "init": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--skip-run",
+            "-s"
+          ]
+        },
+        {
+          "names": [
+            "--plain",
+            "-i"
+          ]
+        },
+        {
+          "names": [
+            "--skip-defaults",
+            "-d"
+          ]
+        },
+        {
+          "names": [
+            "--overwrite"
+          ]
+        },
+        {
+          "names": [
+            "--templates"
+          ]
+        },
+        {
+          "names": [
+            "--template",
+            "-t"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--parameters"
+          ]
+        },
+        {
+          "names": [
+            "--json"
+          ]
+        }
+      ]
+    },
+    "install": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--slim"
+          ]
+        },
+        {
+          "names": [
+            "--fresh"
+          ]
+        },
+        {
+          "names": [
+            "--direct"
+          ]
+        },
+        {
+          "names": [
+            "--frozen"
+          ]
+        },
+        {
+          "names": [
+            "--hardened"
+          ]
+        },
+        {
+          "names": [
+            "--no-hardened"
+          ]
+        },
+        {
+          "names": [
+            "--with"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--ecosystems"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--workspace"
+          ]
+        },
+        {
+          "names": [
+            "--accept-android-licenses"
+          ]
+        },
+        {
+          "names": [
+            "--update"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "jar": {
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "jarrun": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "java": {
+      "components": [
+        "hotspot"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "javac": {
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--capabilities"
+          ]
+        },
+        {
+          "names": [
+            "--unified"
+          ]
+        },
+        {
+          "names": [
+            "--jar"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--manifest"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--report-used-deps"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--jdeps"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--target-label"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--unused-inputs"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--max-errors"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--abi-only"
+          ]
+        },
+        {
+          "names": [
+            "--emit-abi"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--persistent_worker",
+            "--persistent-worker"
+          ]
+        },
+        {
+          "names": [
+            "--classpath-cache"
+          ]
+        },
+        {
+          "names": [
+            "--incremental"
+          ]
+        }
+      ]
+    },
+    "javadoc": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--doclet"
+          ],
+          "takesValue": true,
+          "choices": [
+            "elide",
+            "standard"
+          ]
+        }
+      ]
+    },
+    "javaformat": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--list-files"
+          ]
+        },
+        {
+          "names": [
+            "--list-diffs"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "javap": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "jdeps": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "jextract": {
+      "advanced": true,
+      "components": [
+        "jvm",
+        "llvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "jmod": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "jvmcheck": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "kotlinc": {
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--persistent_worker",
+            "--persistent-worker"
+          ]
+        },
+        {
+          "names": [
+            "--incremental"
+          ]
+        },
+        {
+          "names": [
+            "--report-used-deps"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--jdeps"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--target-label"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--unused-inputs"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--kapt-sources"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--kapt-classes"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--kapt-stubs"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--ksp-output"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--ksp-sources"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--ksp-classes"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--processorpath"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--processors"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--processor-option"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--incremental-cache-dir"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--toolchain-home"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--toolchain-classpath"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--plugins"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--max-errors"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--metro"
+          ]
+        },
+        {
+          "names": [
+            "--no-metro"
+          ]
+        },
+        {
+          "names": [
+            "--compose"
+          ]
+        },
+        {
+          "names": [
+            "--no-compose"
+          ]
+        },
+        {
+          "names": [
+            "--parcelize"
+          ]
+        },
+        {
+          "names": [
+            "--no-parcelize"
+          ]
+        },
+        {
+          "names": [
+            "--tests"
+          ]
+        },
+        {
+          "names": [
+            "--abi-only"
+          ]
+        }
+      ]
+    },
+    "ktfmt": {
+      "advanced": true,
+      "components": [
+        "jvm"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--list-files"
+          ]
+        },
+        {
+          "names": [
+            "--list-diffs"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "lsp": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": []
+    },
+    "mcp": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--host"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--port"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--mode"
+          ],
+          "takesValue": true,
+          "choices": [
+            "stdio",
+            "http"
+          ]
+        }
+      ]
+    },
+    "native-image": {
+      "advanced": true,
+      "components": [
+        "native-image"
+      ],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "project": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--project",
+            "-p"
+          ],
+          "takesValue": true
+        }
+      ],
+      "commands": {
+        "advice": {
+          "flags": []
+        },
+        "export": {
+          "flags": [
+            {
+              "names": [
+                "--project",
+                "-p"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--format"
+              ],
+              "takesValue": true,
+              "choices": [
+                "json",
+                "pom",
+                "intellij"
+              ]
+            }
+          ]
+        },
+        "info": {
+          "flags": [
+            {
+              "names": [
+                "--format"
+              ],
+              "takesValue": true,
+              "choices": [
+                "text",
+                "json"
+              ]
+            },
+            {
+              "names": [
+                "--surface"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "lock": {
+          "flags": [
+            {
+              "names": [
+                "--project",
+                "-p"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--out"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "sbom": {
+          "flags": [
+            {
+              "names": [
+                "--project",
+                "-p"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--format"
+              ],
+              "takesValue": true,
+              "choices": [
+                "cyclonedx",
+                "spdx"
+              ]
+            },
+            {
+              "names": [
+                "--out"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--include-elide"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "publish": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--dry-run"
+          ]
+        },
+        {
+          "names": [
+            "--to"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--sign"
+          ]
+        },
+        {
+          "names": [
+            "--no-sign"
+          ]
+        },
+        {
+          "names": [
+            "--no-wait"
+          ]
+        },
+        {
+          "names": [
+            "--skip-existing"
+          ]
+        },
+        {
+          "names": [
+            "--allow-http-repositories"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        },
+        {
+          "names": [
+            "--rote-facts"
+          ]
+        }
+      ]
+    },
+    "python": {
+      "components": [
+        "python"
+      ],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "-c"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "-s"
+          ]
+        }
+      ]
+    },
+    "repl": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": []
+    },
+    "rewrite": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--dry-run"
+          ]
+        },
+        {
+          "names": [
+            "--list"
+          ]
+        },
+        {
+          "names": [
+            "--no-prefilter"
+          ]
+        },
+        {
+          "names": [
+            "--offline"
+          ]
+        }
+      ]
+    },
+    "ruff": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "run": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--format"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--out"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--contexts"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--debugger"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--debugger-host"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--debugger-port"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--profiler"
+          ],
+          "takesValue": true,
+          "choices": [
+            "cputracing",
+            "cpusampling",
+            "memtracing"
+          ]
+        },
+        {
+          "names": [
+            "--coverage"
+          ],
+          "takesValue": true,
+          "choices": [
+            "auto"
+          ]
+        },
+        {
+          "names": [
+            "--insights"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--device"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--emulator"
+          ]
+        },
+        {
+          "names": [
+            "--simulator"
+          ]
+        },
+        {
+          "names": [
+            "--watch"
+          ]
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--snippet",
+            "--code",
+            "-s"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--language",
+            "-l"
+          ],
+          "takesValue": true,
+          "choices": [
+            "javascript",
+            "typescript",
+            "python",
+            "kotlin",
+            "java"
+          ]
+        }
+      ]
+    },
+    "serve": {
+      "aliases": [
+        "start"
+      ],
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--contexts"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--host"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--port"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--no-tui"
+          ]
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "setup": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--list"
+          ]
+        },
+        {
+          "names": [
+            "--channel"
+          ],
+          "takesValue": true,
+          "choices": [
+            "release",
+            "nightly"
+          ]
+        },
+        {
+          "names": [
+            "--force"
+          ]
+        }
+      ]
+    },
+    "tern": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [],
+      "commands": {
+        "compose": {
+          "flags": [],
+          "commands": {
+            "open": {
+              "flags": [
+                {
+                  "names": [
+                    "--root"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--file"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--cache"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--runtime"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--java"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--komodo"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--keep-alive"
+                  ],
+                  "takesValue": true
+                }
+              ]
+            },
+            "serve": {
+              "flags": [
+                {
+                  "names": [
+                    "--root"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--cache"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--state"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--runtime"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--java"
+                  ],
+                  "takesValue": true
+                },
+                {
+                  "names": [
+                    "--komodo"
+                  ],
+                  "takesValue": true
+                }
+              ]
+            }
+          }
+        },
+        "debug": {
+          "flags": []
+        },
+        "project": {
+          "flags": []
+        },
+        "repl": {
+          "flags": []
+        }
+      }
+    },
+    "test": {
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [
+        {
+          "names": [
+            "--test-name-pattern",
+            "-t"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--where"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--select"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--include-tag"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--exclude-tag"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--bail"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--test-timeout"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--feature-matrix"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--only"
+          ]
+        },
+        {
+          "names": [
+            "--isolated"
+          ]
+        },
+        {
+          "names": [
+            "--experimental-repro"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--frozen-time"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--shuffle-seed"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--repeat"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--until-failure"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--rerun"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--record-replay"
+          ]
+        },
+        {
+          "names": [
+            "--no-record-replay"
+          ]
+        },
+        {
+          "names": [
+            "--replay"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--resume"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--clear-replays"
+          ]
+        },
+        {
+          "names": [
+            "--allow-test-effects"
+          ]
+        },
+        {
+          "names": [
+            "--detect-leaks"
+          ]
+        },
+        {
+          "names": [
+            "--concurrency"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--reporter"
+          ],
+          "takesValue": true,
+          "choices": [
+            "console",
+            "junit",
+            "tap"
+          ]
+        },
+        {
+          "names": [
+            "--reporter-outfile"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--report"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--report-dir"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--no-report"
+          ]
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--device"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--tests"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "toolchain": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--project",
+            "-p"
+          ],
+          "takesValue": true
+        },
+        {
+          "names": [
+            "--surface"
+          ],
+          "takesValue": true
+        }
+      ],
+      "commands": {
+        "accepts": {
+          "flags": []
+        },
+        "env": {
+          "flags": [
+            {
+              "names": [
+                "--shell"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "exec": {
+          "flags": []
+        },
+        "install": {
+          "flags": [
+            {
+              "names": [
+                "--update"
+              ]
+            },
+            {
+              "names": [
+                "--offline"
+              ]
+            },
+            {
+              "names": [
+                "--force"
+              ]
+            },
+            {
+              "names": [
+                "--surface"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "list": {
+          "flags": [
+            {
+              "names": [
+                "--json"
+              ]
+            },
+            {
+              "names": [
+                "--surface"
+              ],
+              "takesValue": true
+            }
+          ]
+        },
+        "remove": {
+          "flags": []
+        },
+        "which": {
+          "flags": []
+        }
+      }
+    },
+    "ty": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "types": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--lang"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "upgrade": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--check"
+          ]
+        },
+        {
+          "names": [
+            "--force"
+          ]
+        },
+        {
+          "names": [
+            "--channel"
+          ],
+          "takesValue": true,
+          "choices": [
+            "release",
+            "nightly"
+          ]
+        }
+      ]
+    },
+    "use": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": [
+        {
+          "names": [
+            "--no-install"
+          ]
+        },
+        {
+          "names": [
+            "--unpin"
+          ]
+        },
+        {
+          "names": [
+            "--list"
+          ]
+        },
+        {
+          "names": [
+            "--remove"
+          ],
+          "takesValue": true
+        }
+      ]
+    },
+    "uv": {
+      "components": [],
+      "componentsDependOnInput": false,
+      "flags": []
+    },
+    "web": {
+      "advanced": true,
+      "components": [],
+      "componentsDependOnInput": true,
+      "flags": [],
+      "commands": {
+        "build": {
+          "flags": [
+            {
+              "names": [
+                "--out",
+                "-o"
+              ],
+              "takesValue": true
+            },
+            {
+              "names": [
+                "--types"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

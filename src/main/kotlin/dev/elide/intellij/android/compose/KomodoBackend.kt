@@ -7,7 +7,7 @@ import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.util.PsiTreeUtil
 import dev.elide.intellij.project.model.ElideSourceRoots
 import dev.elide.project.manifest.dependencies
-import dev.elide.project.manifest.projectArtifact
+import dev.elide.project.manifest.runtimeReferences
 import dev.elide.project.manifest.referencedSourceSets
 import dev.elide.project.manifest.sourcePaths
 import java.io.ByteArrayInputStream
@@ -80,15 +80,14 @@ internal class KomodoBackend(
     for (module in modules) {
       val name = names.getValue(module.project.root to module.sourceSet)
       val set = module.project.manifest.sources.getValue(module.sourceSet)
-      val generated = listOf("java", "kapt").map { module.project.root.resolve(".dev/jvm/generated-sources/${module.sourceSet}/$it") }
+      val generated = listOf("java", "kapt").map { module.project.generated(module.sourceSet, it) }
         .filter(Files::isDirectory).map(Path::toString)
       val roots = (ElideSourceRoots.collect(module.project.root, set.sourcePaths(module.project.root, module.sourceSet)).values.flatten() + generated).distinct()
       require(roots.isNotEmpty()) { "No source roots for ${module.project.name}:${module.sourceSet}" }
       properties.setProperty("module.$name.sources", paths(roots))
       properties.setProperty("module.$name.classpath", paths(overlay(inputs.compileClassPath).filterNot(own::contains)))
       val dependencies = set.dependencies(module.sourceSet).mapNotNull { names[module.project.root to it] }.toMutableSet()
-      val maven = module.project.manifest.dependencies.maven
-      (maven.packages + maven.devPackages + maven.modules + maven.runtimeOnly).mapNotNull { it.projectArtifact }.distinct().forEach { reference ->
+      module.project.manifest.runtimeReferences().forEach { reference ->
         val target = modules.firstOrNull { it.project.name == reference.project && it.project.buildRoot == module.project.buildRoot }?.project ?: return@forEach
         target.manifest.referencedSourceSets(reference.artifact).mapNotNullTo(dependencies) { names[target.root to it] }
       }
@@ -217,7 +216,7 @@ internal class KomodoBackend(
     compileFailed = false
     rejected = false
     val repositories = inputs.modules.flatMap { module ->
-      val repository = module.project.manifest.dependencies.maven.localRepository ?: ".dev/dependencies/m2"
+      val repository = module.project.manifest.dependencyResolution.maven.localRepository ?: ".dev/dependencies/m2"
       listOf(module.project.root.resolve(repository), module.project.buildRoot.resolve(repository))
     }.toSet()
     val inline = ComposeClasspath.sourceArchives(inputs.compileClassPath, repositories)

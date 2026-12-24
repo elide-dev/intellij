@@ -42,12 +42,16 @@ object ElideBuildTasks {
   private val TASK = Regex("""^ {2}(\S+)(?: {2,}(.*))?$""")
 
   /**
-   * An option row of the task above it: four spaces of indent and an option, dashes included.
+   * An option row of the task above it: four spaces of indent and the option's flag column, dashes included, which
+   * also says how the option is taken (`=<value>`, `[=<value>]`, `(or --no-window)`, `[default: true]`).
    *
    * The leading dash is what separates an option from the `no options declared` row that stands in for an empty
    * option list.
    */
-  private val OPTION = Regex("""^ {4}(-\S+)(?: {2,}(.*))?$""")
+  private val OPTION = Regex("""^ {4}(-\S.*?)(?: {2,}(.*))?$""")
+
+  /** Everything after the name in an option's flag column. */
+  private val OPTION_DECORATION = Regex("""[\s=\[].*$""")
 
   /** Parse the tasks, and the options each of them declares, out of the `output` of `elide build --inspect`. */
   @JvmStatic fun parse(output: String): List<ElideBuildTaskInfo> {
@@ -75,7 +79,7 @@ object ElideBuildTasks {
 
       tasks += declaring.copy(
         options = declaring.options + ElideBuildTaskInfo.Option(
-          option = option.groupValues[1],
+          option = OPTION_DECORATION.replace(option.groupValues[1], ""),
           description = option.groupValues[2].trim(),
         ),
       )

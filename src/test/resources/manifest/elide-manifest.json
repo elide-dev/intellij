@@ -8,31 +8,20 @@
     "scripts": {
         "hello": "echo hi"
     },
-    "dependencies": {
+    "dependencies": [
+        {
+            "@type": "elide.dependencies.DependencyEntry.OfString",
+            "value": "maven:com.google.guava:guava:32.1.3-jre"
+        },
+        {
+            "@type": "elide.jvm.MavenPackage",
+            "group": "org.slf4j",
+            "name": "slf4j-api",
+            "version": "2.0.13"
+        }
+    ],
+    "dependencyResolution": {
         "maven": {
-            "packages": [
-                {
-                    "@type": "elide.jvm.MavenPackageDependency.OfString",
-                    "value": "com.google.guava:guava:32.1.3-jre"
-                },
-                {
-                    "@type": "elide.jvm.MavenPackageSpec",
-                    "group": "org.slf4j",
-                    "name": "slf4j-api",
-                    "classifier": null,
-                    "version": {
-                        "@type": "elide.base.PackageVersion.OfString",
-                        "value": "2.0.13"
-                    },
-                    "coordinate": null
-                }
-            ],
-            "testPackages": [
-                {
-                    "@type": "elide.jvm.MavenPackageDependency.OfString",
-                    "value": "org.junit.jupiter:junit-jupiter:5.11.0"
-                }
-            ],
             "localRepository": "custom/m2"
         }
     },
@@ -83,19 +72,29 @@
     },
     "sources": {
         "main": {
-            "@type": "elide.jvm.JvmSourceSetSpec",
-            "type": "source",
-            "dependsOn": [],
+            "@type": "elide.sources.SourceSetSpec",
             "paths": [
                 "src/main/kotlin/**/*.kt"
             ],
-            "resources": {
-                "res": "src/main/resources/**"
-            }
+            "resources": [
+                {
+                    "@type": "elide.sources.ResourceRoot",
+                    "from": "src/main/resources/**",
+                    "into": "res"
+                }
+            ]
         },
         "test": {
-            "@type": "elide.sources.SourceSet.OfString",
-            "value": "src/test/kotlin/**/*.kt"
+            "@type": "elide.sources.SourceSetSpec",
+            "paths": [
+                "src/test/kotlin/**/*.kt"
+            ],
+            "dependencies": [
+                {
+                    "@type": "elide.dependencies.DependencyEntry.OfString",
+                    "value": "maven:org.junit.jupiter:junit-jupiter:5.11.0"
+                }
+            ]
         },
         "samples": {
             "@type": "elide.sources.SourceSetSpec",

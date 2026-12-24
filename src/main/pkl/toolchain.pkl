@@ -1,0 +1,162 @@
+/// The Elide versions a project accepts and the tools Elide installs for it.
+///
+/// ```
+/// import "elide:toolchain.pkl" as Toolchain
+///
+/// local rust = new Toolchain.ToolSettings {
+///   version = "1.91.0"
+///   components { "rust-src" }
+/// }
+///
+/// toolchain { ["rust"] = rust }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.toolchain
+
+import "base.pkl" as _common
+
+/// Name a toolchain entry is declared under.
+///
+/// `elide` is the running Elide, whose entry is a version or range it must satisfy. `node`, `bun`, `java` and
+/// `rust` are provisioned by Elide's own resolvers. `github:<owner>/<repo>` installs a release asset of that
+/// repository. Any other name lists its archives in [ToolSettings.platforms].
+typealias ToolName = String
+
+const local _platforms: List<String> =
+  List("linux-amd64", "linux-arm64", "macos-amd64", "macos-arm64", "windows-amd64", "windows-arm64", "any")
+const local _formats: List<String> = List("tar.gz", "tar.xz", "zip", "file")
+const local _profiles: List<String> = List("minimal", "default", "complete")
+const local _floating: List<String> =
+  List("latest", "stable", "lts", "current", "nightly", "beta", "system", "bundled")
+const local _builtins: List<String> = List("node", "bun", "java", "rust")
+const local _javaModes: List<String> = List("bundled", "system")
+const local _plainName: Regex = Regex(#"[a-z0-9][a-z0-9._-]*"#)
+const local _githubName: Regex = Regex(#"github:[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+"#)
+const local _semver: Regex = Regex(#"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"#)
+const local _javaDistributions: List<String> =
+  List("temurin", "oracle", "graalvm", "graalvm-community", "openjdk", "zulu")
+const local _javaNamed: Regex = Regex(#"[A-Za-z][A-Za-z-]*-\d.*"#)
+const local _javaNumber: Regex = Regex(#"-\d.*"#)
+const local _java: Regex =
+  Regex(#"(?:temurin-)?\d+(?:\.\d+){0,4}\+\d+(?:\.\d+)?|(?:oracle|graalvm|graalvm-community|openjdk|zulu)-\d+(?:\.\d+){0,4}"#)
+const local _rust: Regex = Regex(#"\d+\.\d+\.\d+|(?:nightly|beta)-\d{4}-\d{2}-\d{2}"#)
+const local _anyVersion: Regex = Regex(#"[0-9A-Za-z][0-9A-Za-z.+_-]*"#)
+const local _toolUrl: Regex = Regex(#"(?i)https?://[^/?#]+(?:[/?#].*)?"#)
+const local _integrity: Regex = Regex(#"(?:sha256|sha512)-[A-Za-z0-9+/]+={0,2}"#)
+const local _relativeDir: Regex = Regex(#"(?!/)(?!.*(?:^|/)\.\.(?:/|$))[^\\:]+"#)
+
+/// The version a tool declaration pins, whichever way it was written.
+const local function _toolVersion(spec: ToolSpec): String = if (spec is String) spec else spec.version
+
+/// True when [spec] lists its own archives, so nothing about it is resolved by name.
+const local function _isExplicit(spec: ToolSpec): Boolean = spec is ToolSettings && !spec.platforms.isEmpty
+
+/// The pattern an exact version of tool [name] follows.
+const local function _versionPattern(name: String, spec: ToolSpec): Regex =
+  if (_isExplicit(spec)) _anyVersion
+  else if (name == "node" || name == "bun") _semver
+  else if (name == "java") _java
+  else if (name == "rust") _rust
+  else _anyVersion
+
+/// True when [spec] declares a version and nothing else.
+const local function _onlyVersion(spec: ToolSettings): Boolean =
+  spec.platforms.isEmpty && spec.assets.isEmpty && spec.tag == null && spec.bin.isEmpty && spec.env.isEmpty
+    && spec.components.isEmpty && spec.targets.isEmpty && spec.profile == null
+
+/// True when tool [name] may be declared as [spec]; throws naming the first rule it breaks.
+const local function isTool(name: String, spec: ToolSpec): Boolean =
+  let (version = _toolVersion(spec))
+    if (!(name == "elide" || _builtins.contains(name) || name.matches(_githubName) || name.matches(_plainName)))
+      throw("Tool `\(name)` is not a tool name: use elide, node, bun, java, rust, github:<owner>/<repo>, or a lowercase name with explicit platforms.")
+    else if (name == "elide")
+      if (version.isEmpty || (spec is ToolSettings && !_onlyVersion(spec)))
+        throw("Tool `elide` is the running Elide: give the version or range it must satisfy, such as \">=1.6.0\".")
+      else true
+    else if (spec is String && _javaModes.contains(spec) && name != "java")
+      throw("Tool `\(name)` cannot be \"\(spec)\": only java has bundled and system modes.")
+    else if (spec is String && _javaModes.contains(spec)) true
+    else if (
+      name == "java"
+        && !_isExplicit(spec)
+        && version.matches(_javaNamed)
+        && !_javaDistributions.contains(version.replaceFirst(_javaNumber, ""))
+    )
+      throw("Tool `java` has no distribution \"\(version.replaceFirst(_javaNumber, ""))\": name temurin, oracle, graalvm, graalvm-community, openjdk or zulu before the version, such as \"zulu-21.0.5\".")
+    else if (_floating.contains(version) || !version.matches(_versionPattern(name, spec)))
+      throw("Tool `\(name)` must pin one exact version, got \"\(version)\".")
+    else if (!_builtins.contains(name) && !name.startsWith("github:") && !_isExplicit(spec))
+      throw("Tool `\(name)` needs platforms: Elide has no built-in source for it.")
+    else if (
+      name == "rust"
+        && spec is ToolSettings
+        && (!spec.platforms.isEmpty || !spec.assets.isEmpty || spec.tag != null || !spec.bin.isEmpty)
+    )
+      throw("Tool `\(name)` is installed by rustup and takes only version, components, targets, profile and env.")
+    else if (
+      name != "rust"
+        && spec is ToolSettings
+        && (!spec.components.isEmpty || !spec.targets.isEmpty || spec.profile != null)
+    )
+      throw("Tool `\(name)` takes no components, targets or profile: those belong to rust.")
+    else if (!name.startsWith("github:") && spec is ToolSettings && (!spec.assets.isEmpty || spec.tag != null))
+      throw("Tool `\(name)` takes no assets or tag: those belong to github: tools.")
+    else true
+
+/// True when every declared tool is valid; see [isTool].
+const local function isTools(tools: Mapping): Boolean = tools.toMap().every((name, spec) -> isTool(name, spec))
+
+/// One downloadable archive or file of a tool, for one platform.
+class ToolArchive {
+  /// `https` URL of the archive or file; `http` only to a loopback host (checked on the host side).
+  url: String(matches(_toolUrl))
+
+  /// SRI digest (`sha256-<base64>` or `sha512-<base64>`) the bytes must match. Without one, the SHA-256 of
+  /// the first download is recorded in the lockfile and enforced afterwards.
+  integrity: String(matches(_integrity))?
+
+  /// How to unpack: `tar.gz`, `tar.xz`, `zip`, or `file` for a bare file. Inferred from the URL's file name
+  /// when omitted (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.zip`, else `file`).
+  format: String(_formats.contains(this))?
+}
+
+/// A managed tool declared with more than its version.
+class ToolSettings {
+  /// Exact version of the tool.
+  version: String
+
+  /// Explicit archives by host tag (`linux-amd64`, `linux-arm64`, `macos-amd64`, `macos-arm64`,
+  /// `windows-amd64`, `windows-arm64`), with `any` as the fallback. When non-empty nothing is resolved over
+  /// the network besides these URLs, whatever the tool's name.
+  platforms: Mapping<String(_platforms.contains(this)), ToolArchive> = new {}
+
+  /// `github:` tools only: release asset name for a platform, `*` matching any run of characters; overrides
+  /// automatic matching.
+  assets: Mapping<String(_platforms.contains(this)), String(!isEmpty)> = new {}
+
+  /// `github:` tools only: release tag. By default `v<version>` is tried, then `<version>`.
+  tag: String(!isEmpty)?
+
+  /// Directories relative to the tool's home put on `PATH`. By default `bin` when it exists, else the home
+  /// itself.
+  bin: Listing<String(matches(_relativeDir))> = new {}
+
+  /// Variables exported to processes that see the tool; `{home}` in a value expands to the tool's home.
+  env: Mapping<String(this != "PATH" && this != "JAVA_HOME"), String> = new {}
+
+  /// `rust` only: components passed to `rustup toolchain install`.
+  components: Listing<String(!isEmpty)> = new {}
+
+  /// `rust` only: targets passed to `rustup toolchain install`.
+  targets: Listing<String(!isEmpty)> = new {}
+
+  /// `rust` only: `rustup` profile, `minimal`, `default` or `complete`; `default` when omitted.
+  profile: String(_profiles.contains(this))?
+}
+
+/// A tool declaration: an exact version (for `java` optionally after a distribution, as in `"zulu-21.0.5"`, or
+/// `"bundled"` or `"system"`), or settings.
+typealias ToolSpec = ToolSettings | String
+
+/// A project's toolchain: the Elide versions it accepts and the tools Elide manages for it, keyed by [ToolName].
+typealias Toolchain = Mapping<ToolName, ToolSpec>(isTools(this))

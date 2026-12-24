@@ -2,12 +2,11 @@
 
 package dev.elide.tooling.manifest.toolchain
 
-import kotlin.Any
-import kotlin.Boolean
-import kotlin.Int
 import kotlin.String
 import kotlin.Suppress
+import kotlin.collections.List
 import kotlin.collections.Map
+import kotlin.collections.emptyList
 import kotlin.collections.emptyMap
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.KSerializer
@@ -23,73 +22,99 @@ import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
 /**
- * Settings which govern engine behavior, selection, and configuration.
+ * One downloadable archive or file of a tool, for one platform.
  */
 @Serializable
-@SerialName("elide.toolchain.EngineSettings")
-public open class EngineSettings(
+@SerialName("elide.toolchain.ToolArchive")
+public data class ToolArchive(
   /**
-   * Version or version range to accept.
+   * `https` URL of the archive or file; `http` only to a loopback host (checked on the host side).
    */
-  public val version: String,
-) : EngineSpec {
-  override fun equals(other: Any?): Boolean {
-    if (this === other) return true
-    if (other == null || javaClass != other.javaClass) return false
-    other as EngineSettings
-    if (this.version != other.version) return false
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.name.hashCode()
-    result = 31 * result + this.version.hashCode()
-    return result
-  }
-}
-
-/**
- * Settings which govern a project's toolchain and use of that toolchain.
- */
-@Serializable
-@SerialName("elide.toolchain.ToolchainSettings")
-public data class ToolchainSettings(
+  public val url: String,
   /**
-   * Engine settings.
+   * SRI digest (`sha256-<base64>` or `sha512-<base64>`) the bytes must match. Without one, the SHA-256 of
+   * the first download is recorded in the lockfile and enforced afterwards.
    */
-  public val engines: Map<String, EngineSpec> = emptyMap(),
+  public val integrity: String? = null,
+  /**
+   * How to unpack: `tar.gz`, `tar.xz`, `zip`, or `file` for a bare file. Inferred from the URL's file name
+   * when omitted (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.zip`, else `file`).
+   */
+  public val format: String? = null,
 )
 
 /**
- * Known engine names.
- */
-public typealias KnownEngine = String
-
-/**
- * Known or custom engine name.
- */
-public typealias EngineName = String
-
-/**
- * Version or version range accepted for an engine: a semver, a semver range, or any other string
- * an engine chooses to interpret.
- */
-public typealias EngineVersion = String
-
-/**
- * Engine settings, or a bare version string standing in for them.
+ * A managed tool declared with more than its version.
  */
 @Serializable
-@SerialName("elide.toolchain.EngineSpec")
-public sealed interface EngineSpec {
+@SerialName("elide.toolchain.ToolSettings")
+public data class ToolSettings(
+  /**
+   * Exact version of the tool.
+   */
+  public val version: String,
+  /**
+   * Explicit archives by host tag (`linux-amd64`, `linux-arm64`, `macos-amd64`, `macos-arm64`,
+   * `windows-amd64`, `windows-arm64`), with `any` as the fallback. When non-empty nothing is resolved over
+   * the network besides these URLs, whatever the tool's name.
+   */
+  public val platforms: Map<String, ToolArchive> = emptyMap(),
+  /**
+   * `github:` tools only: release asset name for a platform, `*` matching any run of characters; overrides
+   * automatic matching.
+   */
+  public val assets: Map<String, String> = emptyMap(),
+  /**
+   * `github:` tools only: release tag. By default `v<version>` is tried, then `<version>`.
+   */
+  public val tag: String? = null,
+  /**
+   * Directories relative to the tool's home put on `PATH`. By default `bin` when it exists, else the home
+   * itself.
+   */
+  public val bin: List<String> = emptyList(),
+  /**
+   * Variables exported to processes that see the tool; `{home}` in a value expands to the tool's home.
+   */
+  public val env: Map<String, String> = emptyMap(),
+  /**
+   * `rust` only: components passed to `rustup toolchain install`.
+   */
+  public val components: List<String> = emptyList(),
+  /**
+   * `rust` only: targets passed to `rustup toolchain install`.
+   */
+  public val targets: List<String> = emptyList(),
+  /**
+   * `rust` only: `rustup` profile, `minimal`, `default` or `complete`; `default` when omitted.
+   */
+  public val profile: String? = null,
+) : ToolSpec
+
+/**
+ * Name a toolchain entry is declared under.
+ *
+ * `elide` is the running Elide, whose entry is a version or range it must satisfy. `node`, `bun`, `java` and
+ * `rust` are provisioned by Elide's own resolvers. `github:<owner>/<repo>` installs a release asset of that
+ * repository. Any other name lists its archives in [ToolSettings.platforms].
+ */
+public typealias ToolName = String
+
+/**
+ * A tool declaration: an exact version (for `java` optionally after a distribution, as in `"zulu-21.0.5"`, or
+ * `"bundled"` or `"system"`), or settings.
+ */
+@Serializable
+@SerialName("elide.toolchain.ToolSpec")
+public sealed interface ToolSpec {
   @Serializable(with = OfString.Companion::class)
   @JvmInline
   public value class OfString(
     public val `value`: String,
-  ) : EngineSpec {
+  ) : ToolSpec {
     public companion object : KSerializer<OfString> {
       override val descriptor: SerialDescriptor =
-          buildClassSerialDescriptor("elide.toolchain.EngineSpec.OfString") {
+          buildClassSerialDescriptor("elide.toolchain.ToolSpec.OfString") {
         element<String>("value",isOptional=false)
       }
 
@@ -115,6 +140,6 @@ public sealed interface EngineSpec {
 }
 
 /**
- * Mapping of engines to their settings; a simple string semver or range is suitable as well.
+ * A project's toolchain: the Elide versions it accepts and the tools Elide manages for it, keyed by [ToolName].
  */
-public typealias Engines = Map<String, EngineSpec>
+public typealias Toolchain = Map<String, ToolSpec>

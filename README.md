@@ -12,8 +12,8 @@ build and test output, CLI completion for custom run targets, and more.
 ## Requirements
 
 - IntelliJ IDEA 2025.3 or newer (builds `253` – `263.*`)
-- Elide CLI installed, or a distribution directory selected in project settings; the current command/model integration
-  targets Elide 1.6.3. Android features require a CLI that exposes the corresponding `android-*` build targets.
+- Elide CLI installed, or a distribution directory selected in project settings; the plugin requires Elide 1.7.0
+  or newer. Android features require a CLI that exposes the corresponding `android-*` build targets.
 - Optional: the [Pkl](https://pkl-lang.org) plugin (`org.pkl`) for manifest editor features; JavaScript/TypeScript
   language support for build-extension completion.
 

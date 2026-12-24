@@ -5,6 +5,7 @@ import dev.elide.intellij.cli.ElideCommandLine
 import dev.elide.intellij.cli.classpath
 import dev.elide.intellij.cli.manifest
 import dev.elide.intellij.project.model.ElideClasspathUsage
+import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.project.model.ElideProjectInfo
 import dev.elide.intellij.service.elideProjectIndex
 import dev.elide.project.manifest.*
@@ -21,6 +22,16 @@ internal data class ComposeProject(val root: Path, val info: ElideProjectInfo, v
   val name get() = manifest.projectName(root.fileName.toString())
   val buildRoot get() = info.workspaceRoot?.let(Path::of) ?: root
   fun task(name: String) = if (info.workspaceRoot != null || info.members.isNotEmpty()) "${this.name}:$name" else name
+
+  /** Classes the `compile-<language>-<set>` task of this project writes. */
+  fun classes(set: String, language: String): Path =
+    ElideOutputs.outputRoot(root, "compile-$language-$set").resolve("jvm/classes/$set/$language")
+
+  /** Sources the `compile-<compiler>-<set>` task of this project generates with [generator]. */
+  fun generated(set: String, generator: String): Path {
+    val compiler = if (generator == "kapt") "kotlin" else "java"
+    return ElideOutputs.outputRoot(root, "compile-$compiler-$set").resolve("jvm/generated-sources/$set/$generator")
+  }
 }
 internal data class ComposeModule(val project: ComposeProject, val sourceSet: String, val distance: Int)
 internal data class ComposeApplication(val project: ComposeProject, val artifact: String, val target: AndroidTarget, val modules: List<ComposeModule>, val distance: Int) {
@@ -54,9 +65,7 @@ internal object ComposeInputResolver {
       val set = module.project.manifest.sources[module.sourceSet] ?: error("Missing source set ${module.sourceSet}; sync the workspace.")
       if (set.effectiveType(module.sourceSet) == SourceSetType.Test || result.putIfAbsent(module.project.root to module.sourceSet, module) != null) continue
       set.dependencies(module.sourceSet).forEach { queue.add(ComposeModule(module.project, it, module.distance + 1)) }
-      val maven = module.project.manifest.dependencies.maven
-      (maven.packages + maven.devPackages + maven.modules + maven.runtimeOnly)
-        .mapNotNull { it.projectArtifact }.distinct().forEach { reference ->
+      module.project.manifest.runtimeReferences().forEach { reference ->
         val dependency = projects.find { it.name == reference.project && it.buildRoot == owner.buildRoot }
           ?: error("Cannot resolve workspace project ${reference.project}; sync the whole workspace.")
         val sets = dependency.manifest.referencedSourceSets(reference.artifact)
@@ -80,8 +89,7 @@ internal object ComposeInputResolver {
       module.project.manifest.sources[module.sourceSet]?.dependencies(module.sourceSet)?.forEach { name ->
         byKey[module.project.root to name]?.let(::visit)
       }
-      val maven = module.project.manifest.dependencies.maven
-      (maven.packages + maven.devPackages + maven.modules + maven.runtimeOnly).mapNotNull { it.projectArtifact }.distinct().forEach { reference ->
+      module.project.manifest.runtimeReferences().forEach { reference ->
         val owner = projects.find { it.name == reference.project && it.buildRoot == module.project.buildRoot } ?: return@forEach
         owner.manifest.referencedSourceSets(reference.artifact).forEach { name -> byKey[owner.root to name]?.let(::visit) }
       }
@@ -104,21 +112,23 @@ internal object ComposeInputResolver {
     require(tasks.size > 1) { "No JVM compilation tasks are indexed. Sync the Elide project before previewing." }
     val cli = ElideCommandLine.resolve(project, app.project.buildRoot.toString(), app.project.buildRoot)
     cli.invoke("build", *tasks.toTypedArray(), onOutput = { line, _ -> log(line) })
-    val stage = app.project.root.resolve(".dev/android/${app.artifact}")
-    val namespace = manifestPackage(stage.resolve("AndroidManifest.xml"))
-    val resources = stage.resolve("resources.apk")
+    fun stage(prefix: String): Path =
+      ElideOutputs.outputRoot(app.project.root, "$prefix-${app.artifact}").resolve("android/${app.artifact}")
+    val namespace = manifestPackage(stage("android-manifest").resolve("AndroidManifest.xml"))
+    val resources = stage("android-link").resolve("resources.apk")
     require(Files.isRegularFile(resources)) { "Linked resources are missing: $resources" }
-    val rClasses = stage.resolve("r-classes")
+    val rClasses = stage("android-r").resolve("r-classes")
     require(Files.isDirectory(rClasses)) { "Android R classes are missing: $rClasses" }
     val outputs = app.modules.flatMap { module -> listOf("kotlin", "java").map {
-      module.project.root.resolve(".dev/jvm/classes/${module.sourceSet}/$it")
+      module.project.classes(module.sourceSet, it)
     }.filter(Files::isDirectory) }.map(Path::toString).distinct()
     val entries = linkedSetOf(rClasses.toString()).apply { addAll(outputs) }
     val compileEntries = linkedSetOf(rClasses.toString()).apply { addAll(outputs) }
     for (module in app.modules) {
       val moduleCli = ElideCommandLine.resolve(project, app.project.buildRoot.toString(), module.project.root)
       compileEntries.addAll(moduleCli.classpath(module.sourceSet, ElideClasspathUsage.COMPILE).entries)
-      val record = module.project.root.resolve(".dev/jvm/classes/${module.sourceSet}/kotlinc.args")
+      val record = ElideOutputs.outputRoot(module.project.root, "compile-kotlin-${module.sourceSet}")
+        .resolve("jvm/classes/${module.sourceSet}/kotlinc.args")
       if (Files.isRegularFile(record)) {
         val physicalRoot = app.project.buildRoot.toRealPath()
         val logicalRoot = app.project.buildRoot.toAbsolutePath().normalize()

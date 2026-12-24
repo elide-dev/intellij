@@ -3,6 +3,7 @@
 package dev.elide.tooling.manifest.android
 
 import dev.elide.tooling.manifest.artifacts.Artifact
+import dev.elide.tooling.manifest.dependencies.DependencyRecipe
 import kotlin.Boolean
 import kotlin.Long
 import kotlin.String
@@ -25,7 +26,7 @@ public data class AndroidDevice(
    * project has none), or `<project>-<name>` for a device in [AndroidSettings.devices], with any
    * character `avdmanager` refuses replaced by `_`.
    */
-  public val avd: String? = null,
+  public val name: String? = null,
   /**
    * API level of the system image the AVD is cut from; absent takes [AndroidSettings.compileSdk].
    * Ignored when [systemImage] is declared.
@@ -49,6 +50,146 @@ public data class AndroidDevice(
 )
 
 /**
+ * Fields shared by the components an application declares.
+ */
+public interface AndroidComponent {
+  /**
+   * `android:exported`: whether other applications may start or bind the component. Absent writes
+   * no attribute, which Android 12 and later refuse for a component with an intent filter.
+   */
+  public val exported: Boolean?
+
+  /**
+   * `android:permission` a caller must hold to start or bind the component.
+   */
+  public val permission: String?
+}
+
+/**
+ * An `<activity>`.
+ */
+@Serializable
+@SerialName("elide.android.AndroidActivity")
+public data class AndroidActivity(
+  /**
+   * `android:exported`: whether other applications may start or bind the component. Absent writes
+   * no attribute, which Android 12 and later refuse for a component with an intent filter.
+   */
+  override val exported: Boolean? = null,
+  /**
+   * `android:permission` a caller must hold to start or bind the component.
+   */
+  override val permission: String? = null,
+  /**
+   * Whether the activity is the application's entry in the launcher: it gains the `MAIN`/`LAUNCHER`
+   * intent filter, and is exported unless [exported] says otherwise.
+   */
+  public val launcher: Boolean = false,
+  /**
+   * `android:label`, a literal or a `@string/…` reference.
+   */
+  public val label: String? = null,
+  /**
+   * `android:theme`, a `@style/…` reference.
+   */
+  public val theme: String? = null,
+) : AndroidComponent
+
+/**
+ * A `<service>`.
+ */
+@Serializable
+@SerialName("elide.android.AndroidService")
+public data class AndroidService(
+  /**
+   * `android:exported`: whether other applications may start or bind the component. Absent writes
+   * no attribute, which Android 12 and later refuse for a component with an intent filter.
+   */
+  override val exported: Boolean? = null,
+  /**
+   * `android:permission` a caller must hold to start or bind the component.
+   */
+  override val permission: String? = null,
+  /**
+   * `android:foregroundServiceType`, `|`-separated as the attribute is written (`dataSync|location`).
+   */
+  public val foregroundServiceType: String? = null,
+) : AndroidComponent
+
+/**
+ * A `<receiver>`.
+ */
+@Serializable
+@SerialName("elide.android.AndroidReceiver")
+public data class AndroidReceiver(
+  /**
+   * `android:exported`: whether other applications may start or bind the component. Absent writes
+   * no attribute, which Android 12 and later refuse for a component with an intent filter.
+   */
+  override val exported: Boolean? = null,
+  /**
+   * `android:permission` a caller must hold to start or bind the component.
+   */
+  override val permission: String? = null,
+  /**
+   * Broadcast actions its intent filter accepts; empty declares no intent filter.
+   */
+  public val actions: List<String> = emptyList(),
+) : AndroidComponent
+
+/**
+ * A `<provider>`.
+ */
+@Serializable
+@SerialName("elide.android.AndroidProvider")
+public data class AndroidProvider(
+  /**
+   * `android:exported`: whether other applications may start or bind the component. Absent writes
+   * no attribute, which Android 12 and later refuse for a component with an intent filter.
+   */
+  override val exported: Boolean? = null,
+  /**
+   * `android:permission` a caller must hold to start or bind the component.
+   */
+  override val permission: String? = null,
+  /**
+   * `android:authorities`; `${applicationId}` is substituted as in any manifest.
+   */
+  public val authorities: List<String>,
+  /**
+   * `android:grantUriPermissions`.
+   */
+  public val grantUriPermissions: Boolean? = null,
+) : AndroidComponent
+
+/**
+ * A `<uses-feature>`.
+ */
+@Serializable
+@SerialName("elide.android.AndroidUsesFeature")
+public data class AndroidUsesFeature(
+  /**
+   * `android:required`: whether a device without the feature may not install the application.
+   */
+  public val required: Boolean = true,
+)
+
+/**
+ * Value resources the build generates into a resource root of its own, linked beneath the
+ * resources of the artifact that declares them: a resource its XML also declares resolves to the
+ * XML.
+ */
+@Serializable
+@SerialName("elide.android.AndroidResourceValues")
+public data class AndroidResourceValues(
+  /**
+   * `<string>` resources of the default configuration, by name. Values are written as given:
+   * quotes, apostrophes, backslashes and a leading `@` or `?` are escaped for `aapt2`.
+   */
+  public val strings: Map<String, String> = emptyMap(),
+)
+
+/**
  * Android SDK settings: where the SDK lives, and which of its components the build uses.
  *
  * The SDK is not vendored — it carries its own licenses. The build locates an installation,
@@ -60,10 +201,19 @@ public data class AndroidDevice(
 @SerialName("elide.android.AndroidSettings")
 public data class AndroidSettings(
   /**
-   * Installed Android SDK root. Absent reads `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then the
-   * location the SDK installs itself in on this platform.
+   * Android SDK root: `"managed"` for the SDK Elide provisions under `~/.elide/toolchains/android`,
+   * `"system"` for an installed SDK only (never downloading anything), or a path. Absent reads
+   * `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then the location the SDK installs itself in on this
+   * platform, then the managed SDK.
    */
   public val sdk: String? = null,
+  /**
+   * Package the project's `R` class lives in and relative class names resolve against, and the
+   * default [AndroidApplication.applicationId]. A manifest's `package`, when it declares one, must
+   * agree. A dynamic feature module ([AndroidFeature]) keeps the `package` its own manifest
+   * declares.
+   */
+  public val namespace: String,
   /**
    * API level the app compiles, links and dexes against: this platform's `android.jar` lands on
    * the compile classpath, and is passed to `aapt2 link -I` and `d8 --lib`.
@@ -107,9 +257,9 @@ public data class AndroidSettings(
    */
   public val hostTests: String? = null,
   /**
-   * Configure the Hilt annotation processor (`hilt-compiler`, which must be declared in
-   * `dependencies.maven.processors`) to aggregate in this project, and transform the superclasses of
-   * Android entry points (`@AndroidEntryPoint`) to the ones it generates.
+   * Configure the Hilt annotation processor (`hilt-compiler`, which must be declared under
+   * `deps.annotationProcessor(…)`) to aggregate in this project, and transform the
+   * superclasses of Android entry points (`@AndroidEntryPoint`) to the ones it generates.
    */
   public val hilt: Boolean = false,
 )
@@ -119,8 +269,9 @@ public data class AndroidSettings(
  * it signs with.
  *
  * No password is ever declared here: both are read from the environment, so a manifest committed
- * to a repository carries no secret. A keystore this build created itself, and a keystore `adb`
- * installs from, use the Android debug conventions when the variables are unset.
+ * to a repository carries no secret. The defaults are the Android debug conventions, which
+ * `elide build android-keystore-<artifact> --release` refuses: a release keystore declares its own
+ * [alias], [dname] and [validity], and its password is set in [passwordEnv].
  */
 @Serializable
 @SerialName("elide.android.AndroidSigning")
@@ -135,7 +286,7 @@ public data class AndroidSigning(
   public val alias: String = "androiddebugkey",
   /**
    * Environment variable holding the keystore password; unset falls back to `android`, the
-   * password an Android debug keystore carries.
+   * password an Android debug keystore carries, except when `--release` creates the keystore.
    */
   public val passwordEnv: String = "ANDROID_KEYSTORE_PASS",
   /**
@@ -144,11 +295,13 @@ public data class AndroidSigning(
    */
   public val keyPasswordEnv: String? = null,
   /**
-   * Distinguished name `elide build android-keystore-<artifact>` records in a keystore it creates.
+   * Distinguished name `elide build android-keystore-<artifact>` records in a keystore it creates;
+   * `--release` refuses the debug one, however it is spaced.
    */
   public val dname: String = "CN=Android Debug, O=Android, C=US",
   /**
-   * Days a keystore `elide build android-keystore-<artifact>` creates stays valid.
+   * Days a keystore `elide build android-keystore-<artifact>` creates stays valid; `--release`
+   * refuses this debug default.
    */
   public val validity: Long = 10_000L,
 )
@@ -173,7 +326,9 @@ public interface AndroidTarget : Artifact {
   public val sources: List<String>
 
   /**
-   * Android manifest of this artifact, merged with those of the libraries it consumes.
+   * Android manifest of this artifact, merged over the document the build generates from the
+   * declarations of the artifact and with those of the libraries it consumes. It may be absent,
+   * except for an [AndroidFeature], whose manifest names its package.
    */
   public val manifestFile: String
 
@@ -189,8 +344,8 @@ public interface AndroidTarget : Artifact {
 
   /**
    * Values substituted for `${name}` placeholders while merging manifests. An application always
-   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else the
-   * `package` its own manifest declares. A library substitutes only these and leaves every other
+   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+   * [AndroidSettings.namespace]. A library substitutes only these and leaves every other
    * placeholder, `${applicationId}` included, for the application that consumes it.
    */
   public val placeholders: Map<String, String>
@@ -232,11 +387,87 @@ public data class AndroidPackaging(
  */
 public interface AndroidApplication : AndroidTarget {
   /**
-   * Package the application is installed and published as. Absent takes the `package` its
-   * manifest declares, which stays the namespace its `R` class and relative class names live in;
-   * declaring one is how a debug build installs beside a release build of the same sources.
+   * Package the application is installed and published as. Absent takes [AndroidSettings.namespace],
+   * which stays the package its `R` class and relative class names live in; declaring one is how a
+   * debug build installs beside a release build of the same sources.
    */
   public val applicationId: String?
+
+  /**
+   * `android:name` of the generated manifest's `<application>`: the `Application` subclass, when
+   * the application declares one.
+   *
+   * This and the declarations below are the application's own: nothing is copied between
+   * artifacts. What is not named here is written in [manifestFile], which is merged over the
+   * generated document: an attribute or element both declare takes the XML's value.
+   */
+  public val applicationClass: String?
+
+  /**
+   * `android:label` of the generated manifest, a literal or a `@string/…` reference.
+   */
+  public val label: String?
+
+  /**
+   * `android:icon` of the generated manifest, a `@mipmap/…` or `@drawable/…` reference.
+   */
+  public val icon: String?
+
+  /**
+   * `android:roundIcon` of the generated manifest.
+   */
+  public val roundIcon: String?
+
+  /**
+   * `android:theme` of the generated manifest, a `@style/…` reference.
+   */
+  public val theme: String?
+
+  /**
+   * `android:allowBackup` of the generated manifest.
+   */
+  public val allowBackup: Boolean?
+
+  /**
+   * `android:supportsRtl` of the generated manifest.
+   */
+  public val supportsRtl: Boolean?
+
+  /**
+   * Activities of the generated manifest, by class name.
+   */
+  public val activities: Map<String, AndroidActivity>
+
+  /**
+   * Services of the generated manifest, by class name.
+   */
+  public val services: Map<String, AndroidService>
+
+  /**
+   * Broadcast receivers of the generated manifest, by class name.
+   */
+  public val receivers: Map<String, AndroidReceiver>
+
+  /**
+   * Content providers of the generated manifest, by class name.
+   */
+  public val providers: Map<String, AndroidProvider>
+
+  /**
+   * Permissions the application requests (`<uses-permission>` of the generated manifest).
+   */
+  public val permissions: List<String>
+
+  /**
+   * Hardware and software features the application uses (`<uses-feature>` of the generated
+   * manifest), by name.
+   */
+  public val usesFeatures: Map<String, AndroidUsesFeature>
+
+  /**
+   * Value resources the build generates for this application.
+   */
+  public val resourceValues: AndroidResourceValues
 
   /**
    * `android:versionCode` of the merged manifest, replacing any the manifest declares.
@@ -252,11 +483,16 @@ public interface AndroidApplication : AndroidTarget {
    * Whether this is a release build. `false` is a debug build: `d8` keeps debug information and
    * skips optimization, and the merged manifest marks the app `android:debuggable` unless a
    * manifest declares that attribute itself.
+   *
+   * Absent is a debug build, except under `elide build --release`, which builds a release of
+   * every application that does not declare this.
    */
-  public val release: Boolean
+  public val release: Boolean?
 
   /**
-   * Signing configuration; absent publishes the artifact unsigned. An APK is signed with
+   * Signing configuration. Absent, a debug build ([release] not `true`) is signed with the Android
+   * debug keystore, `debug.keystore` in `~/.android` (or `ANDROID_USER_HOME`), created on first use
+   * as Android tools create it; a release build is published unsigned. An APK is signed with
    * `apksigner`; a bundle with `jarsigner`, which is how a store's upload key is applied.
    */
   public val signing: AndroidSigning?
@@ -276,12 +512,17 @@ public interface AndroidApplication : AndroidTarget {
   /**
    * Whether R8 shrinks, optimizes and obfuscates the classes before they are dexed, in place of
    * `d8`. Distinct from [release], which only decides whether debug information survives dexing.
+   *
+   * Absent is `false`, except under `elide build --release`, which shrinks an application that
+   * declares [proguardFiles] or consumes rules a library contributes (a published archive's
+   * `proguard.txt`, a workspace library's `consumerProguardFiles`). A bundle declaring feature
+   * modules is never shrunk unless it says so, which is refused.
    */
-  public val minify: Boolean
+  public val minify: Boolean?
 
   /**
    * ProGuard rule files, appended after the rules the consumed libraries contribute. Ignored
-   * unless [minify] is set.
+   * unless the application is shrunk ([minify]).
    */
   public val proguardFiles: List<String>
 
@@ -313,13 +554,14 @@ public data class AndroidInstrumentation(
  *
  * The pipeline is `aapt2 compile` → `d8` → `aapt2 link` → `zipalign` → `apksigner`: resources
  * compile to a flat archive, compiled classes and the runtime classpath dex, and the linked APK
- * is aligned and (when [signing] is declared) signed before it is published.
+ * is aligned and signed (unless it is a release build declaring no [signing]) before it is
+ * published.
  */
 @Serializable
 @SerialName("elide.android.AndroidApk")
 public data class AndroidApk(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -332,7 +574,9 @@ public data class AndroidApk(
    */
   override val sources: List<String> = emptyList(),
   /**
-   * Android manifest of this artifact, merged with those of the libraries it consumes.
+   * Android manifest of this artifact, merged over the document the build generates from the
+   * declarations of the artifact and with those of the libraries it consumes. It may be absent,
+   * except for an [AndroidFeature], whose manifest names its package.
    */
   override val manifestFile: String = "src/main/AndroidManifest.xml",
   /**
@@ -345,8 +589,8 @@ public data class AndroidApk(
   override val assets: List<String> = emptyList(),
   /**
    * Values substituted for `${name}` placeholders while merging manifests. An application always
-   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else the
-   * `package` its own manifest declares. A library substitutes only these and leaves every other
+   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+   * [AndroidSettings.namespace]. A library substitutes only these and leaves every other
    * placeholder, `${applicationId}` included, for the application that consumes it.
    */
   override val placeholders: Map<String, String> = emptyMap(),
@@ -360,11 +604,73 @@ public data class AndroidApk(
    */
   override val jniLibs: List<String> = emptyList(),
   /**
-   * Package the application is installed and published as. Absent takes the `package` its
-   * manifest declares, which stays the namespace its `R` class and relative class names live in;
-   * declaring one is how a debug build installs beside a release build of the same sources.
+   * Package the application is installed and published as. Absent takes [AndroidSettings.namespace],
+   * which stays the package its `R` class and relative class names live in; declaring one is how a
+   * debug build installs beside a release build of the same sources.
    */
   override val applicationId: String? = null,
+  /**
+   * `android:name` of the generated manifest's `<application>`: the `Application` subclass, when
+   * the application declares one.
+   *
+   * This and the declarations below are the application's own: nothing is copied between
+   * artifacts. What is not named here is written in [manifestFile], which is merged over the
+   * generated document: an attribute or element both declare takes the XML's value.
+   */
+  override val applicationClass: String? = null,
+  /**
+   * `android:label` of the generated manifest, a literal or a `@string/…` reference.
+   */
+  override val label: String? = null,
+  /**
+   * `android:icon` of the generated manifest, a `@mipmap/…` or `@drawable/…` reference.
+   */
+  override val icon: String? = null,
+  /**
+   * `android:roundIcon` of the generated manifest.
+   */
+  override val roundIcon: String? = null,
+  /**
+   * `android:theme` of the generated manifest, a `@style/…` reference.
+   */
+  override val theme: String? = null,
+  /**
+   * `android:allowBackup` of the generated manifest.
+   */
+  override val allowBackup: Boolean? = null,
+  /**
+   * `android:supportsRtl` of the generated manifest.
+   */
+  override val supportsRtl: Boolean? = null,
+  /**
+   * Activities of the generated manifest, by class name.
+   */
+  override val activities: Map<String, AndroidActivity> = emptyMap(),
+  /**
+   * Services of the generated manifest, by class name.
+   */
+  override val services: Map<String, AndroidService> = emptyMap(),
+  /**
+   * Broadcast receivers of the generated manifest, by class name.
+   */
+  override val receivers: Map<String, AndroidReceiver> = emptyMap(),
+  /**
+   * Content providers of the generated manifest, by class name.
+   */
+  override val providers: Map<String, AndroidProvider> = emptyMap(),
+  /**
+   * Permissions the application requests (`<uses-permission>` of the generated manifest).
+   */
+  override val permissions: List<String> = emptyList(),
+  /**
+   * Hardware and software features the application uses (`<uses-feature>` of the generated
+   * manifest), by name.
+   */
+  override val usesFeatures: Map<String, AndroidUsesFeature> = emptyMap(),
+  /**
+   * Value resources the build generates for this application.
+   */
+  override val resourceValues: AndroidResourceValues = AndroidResourceValues(),
   /**
    * `android:versionCode` of the merged manifest, replacing any the manifest declares.
    */
@@ -377,10 +683,15 @@ public data class AndroidApk(
    * Whether this is a release build. `false` is a debug build: `d8` keeps debug information and
    * skips optimization, and the merged manifest marks the app `android:debuggable` unless a
    * manifest declares that attribute itself.
+   *
+   * Absent is a debug build, except under `elide build --release`, which builds a release of
+   * every application that does not declare this.
    */
-  override val release: Boolean = true,
+  override val release: Boolean? = null,
   /**
-   * Signing configuration; absent publishes the artifact unsigned. An APK is signed with
+   * Signing configuration. Absent, a debug build ([release] not `true`) is signed with the Android
+   * debug keystore, `debug.keystore` in `~/.android` (or `ANDROID_USER_HOME`), created on first use
+   * as Android tools create it; a release build is published unsigned. An APK is signed with
    * `apksigner`; a bundle with `jarsigner`, which is how a store's upload key is applied.
    */
   override val signing: AndroidSigning? = null,
@@ -397,11 +708,16 @@ public data class AndroidApk(
   /**
    * Whether R8 shrinks, optimizes and obfuscates the classes before they are dexed, in place of
    * `d8`. Distinct from [release], which only decides whether debug information survives dexing.
+   *
+   * Absent is `false`, except under `elide build --release`, which shrinks an application that
+   * declares [proguardFiles] or consumes rules a library contributes (a published archive's
+   * `proguard.txt`, a workspace library's `consumerProguardFiles`). A bundle declaring feature
+   * modules is never shrunk unless it says so, which is refused.
    */
-  override val minify: Boolean = false,
+  override val minify: Boolean? = null,
   /**
    * ProGuard rule files, appended after the rules the consumed libraries contribute. Ignored
-   * unless [minify] is set.
+   * unless the application is shrunk ([minify]).
    */
   override val proguardFiles: List<String> = emptyList(),
   /**
@@ -428,7 +744,7 @@ public data class AndroidApk(
 @SerialName("elide.android.AndroidAar")
 public data class AndroidAar(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -441,7 +757,9 @@ public data class AndroidAar(
    */
   override val sources: List<String> = emptyList(),
   /**
-   * Android manifest of this artifact, merged with those of the libraries it consumes.
+   * Android manifest of this artifact, merged over the document the build generates from the
+   * declarations of the artifact and with those of the libraries it consumes. It may be absent,
+   * except for an [AndroidFeature], whose manifest names its package.
    */
   override val manifestFile: String = "src/main/AndroidManifest.xml",
   /**
@@ -454,8 +772,8 @@ public data class AndroidAar(
   override val assets: List<String> = emptyList(),
   /**
    * Values substituted for `${name}` placeholders while merging manifests. An application always
-   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else the
-   * `package` its own manifest declares. A library substitutes only these and leaves every other
+   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+   * [AndroidSettings.namespace]. A library substitutes only these and leaves every other
    * placeholder, `${applicationId}` included, for the application that consumes it.
    */
   override val placeholders: Map<String, String> = emptyMap(),
@@ -473,6 +791,11 @@ public data class AndroidAar(
    * minifies applies ahead of its own rules — whether it consumes the archive or this project.
    */
   public val consumerProguardFiles: List<String> = emptyList(),
+  /**
+   * Value resources the build generates for this library; its `R.txt` names them, and an
+   * application that consumes the archive links them.
+   */
+  public val resourceValues: AndroidResourceValues = AndroidResourceValues(),
 ) : AndroidTarget
 
 /**
@@ -482,13 +805,14 @@ public data class AndroidAar(
  * manifest and resource table in protobuf form, the pieces are assembled into a bundletool
  * *module* zip, and `bundletool build-bundle` writes the bundle. A bundle is never aligned —
  * alignment is decided when the APKs are split out of it — and is signed with the upload key when
- * [signing] is declared; the store re-signs the APKs it generates with the app signing key.
+ * [signing] is declared (a debug bundle declaring none with the debug key); the store re-signs the
+ * APKs it generates with the app signing key.
  */
 @Serializable
 @SerialName("elide.android.AndroidAab")
 public data class AndroidAab(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -501,7 +825,9 @@ public data class AndroidAab(
    */
   override val sources: List<String> = emptyList(),
   /**
-   * Android manifest of this artifact, merged with those of the libraries it consumes.
+   * Android manifest of this artifact, merged over the document the build generates from the
+   * declarations of the artifact and with those of the libraries it consumes. It may be absent,
+   * except for an [AndroidFeature], whose manifest names its package.
    */
   override val manifestFile: String = "src/main/AndroidManifest.xml",
   /**
@@ -514,8 +840,8 @@ public data class AndroidAab(
   override val assets: List<String> = emptyList(),
   /**
    * Values substituted for `${name}` placeholders while merging manifests. An application always
-   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else the
-   * `package` its own manifest declares. A library substitutes only these and leaves every other
+   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+   * [AndroidSettings.namespace]. A library substitutes only these and leaves every other
    * placeholder, `${applicationId}` included, for the application that consumes it.
    */
   override val placeholders: Map<String, String> = emptyMap(),
@@ -529,11 +855,73 @@ public data class AndroidAab(
    */
   override val jniLibs: List<String> = emptyList(),
   /**
-   * Package the application is installed and published as. Absent takes the `package` its
-   * manifest declares, which stays the namespace its `R` class and relative class names live in;
-   * declaring one is how a debug build installs beside a release build of the same sources.
+   * Package the application is installed and published as. Absent takes [AndroidSettings.namespace],
+   * which stays the package its `R` class and relative class names live in; declaring one is how a
+   * debug build installs beside a release build of the same sources.
    */
   override val applicationId: String? = null,
+  /**
+   * `android:name` of the generated manifest's `<application>`: the `Application` subclass, when
+   * the application declares one.
+   *
+   * This and the declarations below are the application's own: nothing is copied between
+   * artifacts. What is not named here is written in [manifestFile], which is merged over the
+   * generated document: an attribute or element both declare takes the XML's value.
+   */
+  override val applicationClass: String? = null,
+  /**
+   * `android:label` of the generated manifest, a literal or a `@string/…` reference.
+   */
+  override val label: String? = null,
+  /**
+   * `android:icon` of the generated manifest, a `@mipmap/…` or `@drawable/…` reference.
+   */
+  override val icon: String? = null,
+  /**
+   * `android:roundIcon` of the generated manifest.
+   */
+  override val roundIcon: String? = null,
+  /**
+   * `android:theme` of the generated manifest, a `@style/…` reference.
+   */
+  override val theme: String? = null,
+  /**
+   * `android:allowBackup` of the generated manifest.
+   */
+  override val allowBackup: Boolean? = null,
+  /**
+   * `android:supportsRtl` of the generated manifest.
+   */
+  override val supportsRtl: Boolean? = null,
+  /**
+   * Activities of the generated manifest, by class name.
+   */
+  override val activities: Map<String, AndroidActivity> = emptyMap(),
+  /**
+   * Services of the generated manifest, by class name.
+   */
+  override val services: Map<String, AndroidService> = emptyMap(),
+  /**
+   * Broadcast receivers of the generated manifest, by class name.
+   */
+  override val receivers: Map<String, AndroidReceiver> = emptyMap(),
+  /**
+   * Content providers of the generated manifest, by class name.
+   */
+  override val providers: Map<String, AndroidProvider> = emptyMap(),
+  /**
+   * Permissions the application requests (`<uses-permission>` of the generated manifest).
+   */
+  override val permissions: List<String> = emptyList(),
+  /**
+   * Hardware and software features the application uses (`<uses-feature>` of the generated
+   * manifest), by name.
+   */
+  override val usesFeatures: Map<String, AndroidUsesFeature> = emptyMap(),
+  /**
+   * Value resources the build generates for this application.
+   */
+  override val resourceValues: AndroidResourceValues = AndroidResourceValues(),
   /**
    * `android:versionCode` of the merged manifest, replacing any the manifest declares.
    */
@@ -546,10 +934,15 @@ public data class AndroidAab(
    * Whether this is a release build. `false` is a debug build: `d8` keeps debug information and
    * skips optimization, and the merged manifest marks the app `android:debuggable` unless a
    * manifest declares that attribute itself.
+   *
+   * Absent is a debug build, except under `elide build --release`, which builds a release of
+   * every application that does not declare this.
    */
-  override val release: Boolean = true,
+  override val release: Boolean? = null,
   /**
-   * Signing configuration; absent publishes the artifact unsigned. An APK is signed with
+   * Signing configuration. Absent, a debug build ([release] not `true`) is signed with the Android
+   * debug keystore, `debug.keystore` in `~/.android` (or `ANDROID_USER_HOME`), created on first use
+   * as Android tools create it; a release build is published unsigned. An APK is signed with
    * `apksigner`; a bundle with `jarsigner`, which is how a store's upload key is applied.
    */
   override val signing: AndroidSigning? = null,
@@ -566,11 +959,16 @@ public data class AndroidAab(
   /**
    * Whether R8 shrinks, optimizes and obfuscates the classes before they are dexed, in place of
    * `d8`. Distinct from [release], which only decides whether debug information survives dexing.
+   *
+   * Absent is `false`, except under `elide build --release`, which shrinks an application that
+   * declares [proguardFiles] or consumes rules a library contributes (a published archive's
+   * `proguard.txt`, a workspace library's `consumerProguardFiles`). A bundle declaring feature
+   * modules is never shrunk unless it says so, which is refused.
    */
-  override val minify: Boolean = false,
+  override val minify: Boolean? = null,
   /**
    * ProGuard rule files, appended after the rules the consumed libraries contribute. Ignored
-   * unless [minify] is set.
+   * unless the application is shrunk ([minify]).
    */
   override val proguardFiles: List<String> = emptyList(),
   /**
@@ -599,7 +997,7 @@ public data class AndroidAab(
 @SerialName("elide.android.AndroidFeature")
 public data class AndroidFeature(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -612,7 +1010,9 @@ public data class AndroidFeature(
    */
   override val sources: List<String> = emptyList(),
   /**
-   * Android manifest of this artifact, merged with those of the libraries it consumes.
+   * Android manifest of this artifact, merged over the document the build generates from the
+   * declarations of the artifact and with those of the libraries it consumes. It may be absent,
+   * except for an [AndroidFeature], whose manifest names its package.
    */
   override val manifestFile: String = "src/main/AndroidManifest.xml",
   /**
@@ -625,8 +1025,8 @@ public data class AndroidFeature(
   override val assets: List<String> = emptyList(),
   /**
    * Values substituted for `${name}` placeholders while merging manifests. An application always
-   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else the
-   * `package` its own manifest declares. A library substitutes only these and leaves every other
+   * supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+   * [AndroidSettings.namespace]. A library substitutes only these and leaves every other
    * placeholder, `${applicationId}` included, for the application that consumes it.
    */
   override val placeholders: Map<String, String> = emptyMap(),
@@ -660,6 +1060,120 @@ public data class AndroidFeature(
    */
   public val featureDependencies: List<String> = emptyList(),
 ) : AndroidTarget
+
+/**
+ * Jetpack Compose libraries, versioned by the Compose BOM or by one Compose release.
+ */
+@Serializable
+@SerialName("elide.android.ComposeLibraries")
+public data class ComposeLibraries(
+  /**
+   * Version of the Compose BOM (`androidx.compose:compose-bom`): each module takes the version the
+   * BOM lists for it.
+   */
+  public val bom: String? = null,
+  /**
+   * One Compose release every module is declared at, in place of [bom]. Material 3 is released on
+   * its own schedule, so it takes the BOM, or a `maven:` entry of its own.
+   */
+  public val version: String? = null,
+  /**
+   * Modules by short name, the group's last segment and then the rest of the artifact's name:
+   * `ui`, `ui-tooling`, `foundation`, `material3`, `material-icons-extended`, `runtime-livedata`.
+   */
+  public val modules: List<String> = emptyList(),
+  /**
+   * Expanded coordinates; a module carries no version of its own under a BOM.
+   */
+  public val libraries: List<String>,
+)
+
+/**
+ * AndroidX Test libraries for instrumented tests, at the release of [runner].
+ */
+@Serializable
+@SerialName("elide.android.TestLibraries")
+public data class TestLibraries(
+  /**
+   * Version of `androidx.test:runner`, which runs instrumented tests (`AndroidJUnitRunner`). Its
+   * `major.minor` selects the AndroidX Test release the other libraries are taken from.
+   */
+  public val runner: String,
+  /**
+   * AndroidX Test libraries by short name: `core`, `core-ktx`, `rules`, `ext-junit`,
+   * `ext-junit-ktx`, `ext-truth`.
+   */
+  public val modules: List<String> = emptyList(),
+  /**
+   * Espresso libraries by short name: `core`, `contrib`, `intents`, `accessibility`, `web`,
+   * `idling-resource`, `remote`.
+   */
+  public val espresso: List<String> = emptyList(),
+  /**
+   * Expanded instrumented-test coordinates; consumed by the manifest reader.
+   */
+  public val libraries: List<String>,
+)
+
+/**
+ * Recipe for Android libraries by family and short name: an entry of a `dependencies` listing,
+ * written one family at a time as `Android.androidx(…)`, `Android.compose(…)`,
+ * `Android.composeBom(…)`, `Android.material(…)`, `Android.playServices(…)`, `Android.test(…)` and
+ * `Android.robolectric(…)`.
+ *
+ * A name a family does not know fails evaluation. A library no family names is declared as an
+ * ordinary `maven:` entry.
+ */
+@Serializable
+@SerialName("elide.android.Libraries")
+public data class Libraries(
+  /**
+   * AndroidX libraries by short name, to their versions: `core-ktx` is `androidx.core:core-ktx`,
+   * `activity-compose` is `androidx.activity:activity-compose`, and a library in a nested group
+   * leads with its segments: `wear-compose-material3` is `androidx.wear.compose:compose-material3`.
+   */
+  public val androidx: Map<String, String> = emptyMap(),
+  /**
+   * Jetpack Compose libraries.
+   */
+  public val compose: ComposeLibraries? = null,
+  /**
+   * Version of Material Components for Android (`com.google.android.material:material`).
+   */
+  public val material: String? = null,
+  /**
+   * Play services libraries by short name, to their versions: `location` is
+   * `com.google.android.gms:play-services-location`.
+   */
+  public val playServices: Map<String, String> = emptyMap(),
+  /**
+   * AndroidX Test libraries, reaching instrumented test runs only.
+   */
+  public val test: TestLibraries? = null,
+  /**
+   * Version of Robolectric, reaching host test runs only, with the JUnit vintage engine that runs
+   * its JUnit 4 runners.
+   */
+  public val robolectric: String? = null,
+  /**
+   * The Compose BOM, when [compose] names one: policy of the graphs the owner of this entry
+   * reaches, not a dependency; consumed by the manifest reader.
+   */
+  public val boms: List<String>,
+  /**
+   * Expanded library coordinates; consumed by the manifest reader.
+   */
+  public val libraries: List<String>,
+  /**
+   * Expanded host-test coordinates; consumed by the manifest reader, which adds the vintage engine
+   * at the JUnit Platform release Elide runs tests with.
+   */
+  public val hostTestLibraries: List<String>,
+  /**
+   * Expanded instrumented-test coordinates; consumed by the manifest reader.
+   */
+  public val instrumentedTestLibraries: List<String>,
+) : DependencyRecipe
 
 /**
  * Android API level: the platform revision an app is compiled, linked or dexed against.
@@ -696,6 +1210,22 @@ public enum class AndroidAbi {
 public typealias AndroidDeviceName = String
 
 /**
+ * A Java package naming an Android namespace or application: two or more dot-separated identifiers.
+ */
+public typealias AndroidPackageName = String
+
+/**
+ * A component's class, as `android:name` takes it: fully qualified, or relative to
+ * [AndroidSettings.namespace] when it starts with `.` or names no package at all.
+ */
+public typealias AndroidClassName = String
+
+/**
+ * Name of a value resource, as `R.string.<name>` and `@string/<name>` refer to it.
+ */
+public typealias AndroidResourceName = String
+
+/**
  * Delivery policy for a dynamic feature module.
  */
 @Serializable
@@ -706,3 +1236,8 @@ public enum class AndroidFeatureDelivery {
   @SerialName("on-demand")
   On_demand,
 }
+
+/**
+ * Short name of a library within an `Android.Libraries` family: lower-case words joined by `-`.
+ */
+public typealias AndroidLibraryName = String

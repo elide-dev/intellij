@@ -18,19 +18,19 @@ import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
 /**
- * Configures JavaScript language features and settings.
+ * Settings of the `javascript` block.
  */
 @Serializable
 @SerialName("elide.javascript.JavaScriptSettings")
 public data class JavaScriptSettings(
   /**
-   * The target ECMAScript standard to support.
+   * Edition the project declares. `elide project info` shows it; it does not change how code builds or runs.
    */
   public val ecma: EcmaStandard = EcmaStandard.Stable,
 )
 
 /**
- * Defines an ECMA standard level to support.
+ * An ECMAScript edition: a year from 2015 to 2025, `stable` or `latest`.
  */
 @Serializable
 @SerialName("elide.javascript.EcmaStandard")

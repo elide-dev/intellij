@@ -69,7 +69,7 @@ class ElideRunConfigurationCoverageTest {
   @Test fun `a coverage run is still rendered as a test tree`() {
     val commandLine = checkNotNull(ElideRunConfiguration.executionCommandLine(listOf("test"), coverage = true))
 
-    assertEquals(listOf("test", "--reporter=tap", "--coverage"), commandLine)
+    assertEquals(listOf("test", "--reporter=tap", "--report=html,junit,json", "--coverage"), commandLine)
     assertTrue(ElideRunConfiguration.emitsTap(commandLine))
   }
 

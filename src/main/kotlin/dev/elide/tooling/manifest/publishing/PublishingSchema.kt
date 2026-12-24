@@ -2,7 +2,6 @@
 
 package dev.elide.tooling.manifest.publishing
 
-import dev.elide.tooling.manifest.jvm.MavenRepository
 import kotlin.String
 import kotlin.Suppress
 import kotlin.collections.List
@@ -21,7 +20,6 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
-import kotlinx.serialization.serializer
 
 /**
  * A license the published package is offered under.
@@ -194,6 +192,55 @@ public data class CentralPortal(
 ) : PublishingRepository
 
 /**
+ * Credentials written for a repository to publish to. `ELIDE_MAVEN_<NAME>_USERNAME` and
+ * `ELIDE_MAVEN_<NAME>_PASSWORD` come first.
+ */
+@Serializable
+@SerialName("elide.publishing.PublishingCredentials")
+public data class PublishingCredentials(
+  /**
+   * Username used for authentication with the remote repository.
+   */
+  public val username: String? = null,
+  /**
+   * Password used for authentication with the remote repository.
+   */
+  public val password: String? = null,
+  /**
+   * NTLM domain; setting either NTLM field selects connection-bound NTLM authentication.
+   */
+  public val ntlmDomain: String? = null,
+  /**
+   * NTLM workstation name, when required by the repository.
+   */
+  public val ntlmWorkstation: String? = null,
+)
+
+/**
+ * A Maven repository `elide publish --to <name>` publishes to.
+ */
+@Serializable
+@SerialName("elide.publishing.PublishingMavenRepository")
+public data class PublishingMavenRepository(
+  /**
+   * Descriptive name of the repository.
+   */
+  public val name: String? = null,
+  /**
+   * What the repository holds.
+   */
+  public val description: String? = null,
+  /**
+   * Credentials for this repository.
+   */
+  public val credentials: PublishingCredentials = PublishingCredentials(),
+  /**
+   * URL where this repository can be accessed.
+   */
+  public val url: String,
+) : PublishingRepository
+
+/**
  * Publishes the project's JARs as a Maven package.
  */
 @Serializable
@@ -267,33 +314,33 @@ public enum class CentralPublishingType {
 @Serializable
 @SerialName("elide.publishing.PublishingRepository")
 public sealed interface PublishingRepository {
-  @Serializable(with = OfMavenRepository.Companion::class)
+  @Serializable(with = OfString.Companion::class)
   @JvmInline
-  public value class OfMavenRepository(
-    public val `value`: MavenRepository,
+  public value class OfString(
+    public val `value`: String,
   ) : PublishingRepository {
-    public companion object : KSerializer<OfMavenRepository> {
+    public companion object : KSerializer<OfString> {
       override val descriptor: SerialDescriptor =
-          buildClassSerialDescriptor("elide.publishing.PublishingRepository.OfMavenRepository") {
-        element<MavenRepository>("value",isOptional=false)
+          buildClassSerialDescriptor("elide.publishing.PublishingRepository.OfString") {
+        element<String>("value",isOptional=false)
       }
 
-      override fun serialize(encoder: Encoder, `value`: OfMavenRepository) {
+      override fun serialize(encoder: Encoder, `value`: OfString) {
         encoder.encodeStructure(descriptor) {
-          encodeSerializableElement(descriptor,0,serializer<MavenRepository>(),value.value)
+          encodeStringElement(descriptor,0,value.value)
         }
       }
 
-      override fun deserialize(decoder: Decoder): OfMavenRepository = decoder.decodeStructure(descriptor) {
-        var value: MavenRepository? = null
+      override fun deserialize(decoder: Decoder): OfString = decoder.decodeStructure(descriptor) {
+        var value: String? = null
         while (true) {
           when (val index = decodeElementIndex(descriptor)) {
-            0 -> value = decodeSerializableElement(descriptor,0,serializer<MavenRepository>())
+            0 -> value = decodeStringElement(descriptor,0)
             CompositeDecoder.DECODE_DONE -> break
             else -> error("""Unexpected index: $index""")
           }
         }
-        OfMavenRepository(value!!)
+        OfString(value!!)
       }
     }
   }

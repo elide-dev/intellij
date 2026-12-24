@@ -16,6 +16,7 @@ import com.intellij.openapi.externalSystem.ExternalSystemAutoImportAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
 import dev.elide.intellij.project.ElideWorkspaces
+import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.settings.ElideSettings
 import java.io.File
 import java.io.IOException
@@ -58,7 +59,10 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
         return ElideSettings.getSettings(project).linkedProjectsSettings.firstNotNullOfOrNull { settings ->
           val root = settings.externalProjectPath ?: return@firstNotNullOfOrNull null
           if (!changed.startsWith(Path.of(root).toAbsolutePath().normalize())) return@firstNotNullOfOrNull null
-          root.takeIf { changed in manifestFiles(root, project) }
+          root.takeIf {
+            changed in manifestFiles(root, project) || changed in outputTreeFiles(root, project) ||
+              changed in environmentFiles(root, project)
+          }
         }
       }
     } ?: return null
@@ -83,6 +87,8 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
 
     return buildList {
       addAll(manifestFiles(projectPath, project))
+      addAll(outputTreeFiles(projectPath, project))
+      addAll(environmentFiles(projectPath, project))
 
       // the lockfile carries a version in its name, so every candidate in the output directory is watched; a
       // workspace keeps its dependency state at the root, so the members' output directories hold none
@@ -101,6 +107,17 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
       Path.of(projectPath),
       ElideWorkspaces.projectPaths(project, projectPath).map { Path.of(it).resolve(Constants.MANIFEST_NAME) },
     )
+
+  /** The `latest.tree` files naming the task trees the model reads generated sources and Android outputs from. */
+  private fun outputTreeFiles(projectPath: String, project: Project): List<Path> =
+    ElideWorkspaces.projectPaths(project, projectPath).flatMap { ElideOutputs.treeWatchSet(Path.of(it)) }
+
+  /** The version pin and Elide settings of every project, listed whether or not they exist, so creating one counts. */
+  private fun environmentFiles(projectPath: String, project: Project): List<Path> =
+    ElideWorkspaces.projectPaths(project, projectPath).flatMap {
+      val root = Path.of(it).toAbsolutePath().normalize()
+      listOf(root.resolve(".elideversion"), root.resolve(".config/elide.toml"))
+    }
 
   private fun findLinkedProject(start: File, project: Project): String? {
     val path = FileUtil.toCanonicalPath(start.path) ?: return null

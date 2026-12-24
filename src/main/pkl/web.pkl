@@ -1,0 +1,187 @@
+/// Static sites, JavaScript bundles, and the CSS and HTML settings both use.
+///
+/// ```
+/// import "elide:web.pkl" as Web
+///
+/// artifacts {
+///   ["site"] = (Web.staticSite()) { srcs = "site" }
+///   ["app"] = Web.bundle(new { entries { ["app"] = "src/app.tsx" } })
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.web
+
+import "artifacts.pkl" as _artifacts
+import "base.pkl" as _common
+
+/// A browser, by name.
+typealias Browser = "chrome" | "firefox" | "safari" | "edge" | "opera" | String
+
+/// Where a static site is hosted.
+typealias StaticSiteHost = "workers" | "github-pages"
+
+/// Output module format of a bundle.
+typealias BundleFormat = "esm" | "cjs" | "iife"
+
+/// Platform a bundle resolves and targets for.
+typealias BundlePlatform = "browser" | "node" | "neutral"
+
+/// Sourcemap emission: `external` writes `.map` files and a comment, `hidden` omits the comment.
+typealias BundleSourcemap = "none" | "external" | "inline" | "hidden"
+
+/// Which `scripts` of a site are bundled: `auto` bundles those reaching a bare import, `all` every script, `none`
+/// keeps the per-file transpile.
+typealias SiteScriptBundling = "auto" | "all" | "none"
+
+/// A static site: HTML, Markdown, stylesheets, scripts and assets.
+class StaticSite extends _artifacts.Artifact {
+  /// Directory holding the site, relative to the project root.
+  srcs: _common.FilePath?
+
+  /// Domain the site is served from.
+  domain: String?
+
+  /// Domain previews of the site are served from; informational.
+  preview: String?
+
+  /// Path the site is mounted at, which links and assets start with. Must end with a slash.
+  prefix: String = "/"
+
+  /// Public path of the site's assets.
+  assets: String = "\(prefix)_/assets"
+
+  /// URLs of stylesheets added to every Markdown page.
+  stylesheets: Listing<_common.FilePath> = new {}
+
+  /// Scripts added to every Markdown page, relative to [srcs] or the project root.
+  scripts: Listing<_common.FilePath> = new {}
+
+  /// Rewrite relative links in Markdown pages against [prefix].
+  rewriteLinks: Boolean = true
+
+  /// Where the site is hosted; informational, the build does not publish it.
+  hosting: StaticSiteHost? = null
+
+  /// Script bundling for this site; when omitted, `scripts` reaching an npm import are bundled with defaults.
+  bundle: SiteBundleSettings(outDir == null)?
+}
+
+/// Settings shared by every JavaScript bundle: `Bundle` artifacts and the scripts of a `StaticSite`.
+open class BundleSettings {
+  /// Entry points, as output name (no extension) to source path.
+  entries: Mapping<String, _common.FilePath> = new {}
+
+  /// Output directory; defaults to the artifact's build output directory.
+  outDir: _common.FilePath?
+
+  /// Output module format.
+  format: BundleFormat = "esm"
+
+  /// Target platform; selects resolve conditions, main fields and builtin handling.
+  platform: BundlePlatform = "browser"
+
+  /// Browserslist queries for syntax lowering; defaults to the project's `web.browsers`.
+  browsers: Listing<String>?
+
+  /// Minify output; by default on, and off for libraries.
+  minify: Boolean?
+
+  /// Sourcemap emission.
+  sourcemap: BundleSourcemap = "none"
+
+  /// Split dynamic imports and shared modules into chunks; by default on for `esm` and `cjs` applications.
+  splitting: Boolean?
+
+  /// Content-hash output file names; by default on where references are rewritten (sites), off elsewhere.
+  hash: Boolean?
+
+  /// Global replacements, as expression to replacement source text.
+  define: Mapping<String, String> = new {}
+
+  /// Build mode, exposed as `import.meta.env.MODE`; defaults to `production` (`development` under `elide dev`).
+  mode: String?
+
+  /// Environment variables with one of these prefixes are exposed on `import.meta.env`.
+  envPrefix: Listing<String> = new { "VITE_"; "PUBLIC_" }
+
+  /// Module specifiers left unbundled; one ending in a slash then `*` matches every subpath of that prefix.
+  externals: Listing<String> = new {}
+
+  /// Extra resolve conditions, ahead of the platform's own.
+  conditions: Listing<String> = new {}
+
+  /// Public base path of emitted files; must end with a slash. Defaults to `/`, or to a site's `prefix`.
+  base: String(endsWith("/"))?
+
+  /// Imported assets up to this many bytes are inlined as data URLs.
+  inlineLimit: UInt = 4096
+}
+
+/// Bundle settings of a static site; entries add to the site's `scripts` and HTML module scripts.
+class SiteBundleSettings extends BundleSettings {
+  /// Which listed `scripts` are bundled.
+  scripts: SiteScriptBundling = "auto"
+
+  /// Rewrite `<script>` and `<link>` references to bundle outputs and add `modulepreload` hints.
+  rewriteHtml: Boolean?
+}
+
+/// Library output of a `Bundle`: dependencies stay external and one output set is written per format.
+class BundleLibrary {
+  /// Formats to emit; replaces `BundleSettings.format`.
+  formats: Listing<BundleFormat>(!isEmpty) = new { "esm" }
+
+  /// Global name of an `iife` build.
+  name: String?
+
+  /// Emit `.d.ts` declarations for TypeScript entries (requires `isolatedDeclarations`-clean sources).
+  types: Boolean = false
+}
+
+/// A JavaScript or TypeScript bundle.
+class Bundle extends _artifacts.Artifact {
+  /// Bundle settings; at least one entry is required.
+  options: BundleSettings(!entries.isEmpty)
+
+  /// Build as a library instead of an application.
+  lib: BundleLibrary?
+}
+
+/// A browser CSS is built for.
+class CssTarget {
+  /// Browser to support.
+  browser: Browser
+
+  /// Oldest version to support, such as `120`.
+  version: String?
+}
+
+/// Settings of `web.css`.
+class CssSettings {
+  /// Minify built CSS.
+  minify: Boolean = true
+
+  /// Browsers CSS is built for, in place of [WebSettings.browsers].
+  targets: Listing<CssTarget> = new {}
+}
+
+/// Settings of the `web` block, which sites and bundles share.
+class WebSettings {
+  /// CSS minification and targets.
+  css: CssSettings = new {}
+
+  /// Minify rendered HTML.
+  minifyHtml: Boolean = true
+
+  /// Browserslist queries, such as `chrome >= 100`, for every output of the project.
+  browsers: Listing<String> = new {}
+}
+
+/// A static site; amend it with its source directory, [StaticSite.srcs].
+function staticSite(): StaticSite = new {}
+
+/// A bundle of [settings], which name its entries.
+function bundle(settings: BundleSettings(!entries.isEmpty)): Bundle = new { options = settings }
+
+/// CSS support for [name]; amend it with the oldest version to support.
+function cssTarget(name: Browser): CssTarget = new { browser = name }
