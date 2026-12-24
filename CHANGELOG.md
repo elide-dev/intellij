@@ -10,21 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### ⚠ BREAKING CHANGES
 
-* support elide 1.7 ([#44](https://github.com/elide-dev/intellij/issues/44))
+* require Elide 1.7 and read its manifests ([#44](https://github.com/elide-dev/intellij/issues/44))
 
 ### Added
 
-* support elide 1.7 ([#44](https://github.com/elide-dev/intellij/issues/44)) ([ed8d449](https://github.com/elide-dev/intellij/commit/ed8d44949672111a23021f0b06a69b14d74f3292))
+* support Elide 1.7 ([#44](https://github.com/elide-dev/intellij/issues/44)) ([ed8d449](https://github.com/elide-dev/intellij/commit/ed8d44949672111a23021f0b06a69b14d74f3292)):
+  * read build outputs from Elide 1.7 task trees, including those of workspace members
+  * complete every Elide 1.7 command and flag
+  * offer `elide setup` and `elide use` when a sync fails
+  * report `elide check` findings and link run reports
+  * replay, resume or rerun failed tests
+  * add feature flag and type sync actions
+  * debug JavaScript, TypeScript and Python over DAP
+  * register the Elide MCP server for Junie and AI Assistant
 
 
 ### Fixed
 
 * improve Compose preview refresh and Kotlin analysis integration ([#37](https://github.com/elide-dev/intellij/issues/37)) ([51863d2](https://github.com/elide-dev/intellij/commit/51863d2c40b80a9a6198a860e6c009616a2569ca))
-
-
-### Chores
-
-* release 0.11.0 ([00cf7e0](https://github.com/elide-dev/intellij/commit/00cf7e0a35f613800047a1229a41ed846582c403))
 
 ## [0.10.0](https://github.com/elide-dev/intellij/compare/v0.9.3...v0.10.0) (2026-11-05)
 
