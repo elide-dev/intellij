@@ -1,0 +1,747 @@
+/// Android applications, libraries and bundles, SDK settings and dependency recipes.
+///
+/// ```
+/// import "elide:android.pkl" as Android
+///
+/// android { namespace = "com.example.shop"; compileSdk = 36 }
+/// dependencies { Android.androidx(new { ["core-ktx"] = "1.16.0" }) }
+/// artifacts { ["app"] = (Android.apk()) { label = "Shop" } }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.android
+
+import "artifacts.pkl" as artifacts
+import "base.pkl" as common
+import "dependencies.pkl" as deps
+import "jvm.pkl" as jvm
+import "sources.pkl" as sources
+
+/// Android API level: the platform revision an app is compiled, linked or dexed against.
+typealias AndroidApiLevel = Int(isPositive)
+
+/// Android build-tools release, as the SDK names it (`36.0.0`); supplies `aapt2`, `d8`, `zipalign`
+/// and `apksigner`.
+typealias AndroidBuildToolsVersion = String(matches(Regex(#"^\d+\.\d+\.\d+(-rc\d+)?$"#)))
+
+/// An Android ABI: the instruction set a native library is built for, and the one an emulator
+/// system image runs.
+typealias AndroidAbi = "arm64-v8a" | "x86_64" | "armeabi-v7a" | "x86"
+
+/// Name of a virtual device in [AndroidSettings.devices]: a letter, then letters, digits, `_` or
+/// `-`. `all` is taken by the task that runs every device.
+typealias AndroidDeviceName = String(matches(Regex(#"^[a-zA-Z][a-zA-Z0-9_-]*$"#)), this != "all")
+
+/// Virtual device the emulator tasks create and boot.
+class AndroidDevice {
+  /// Name of the AVD to create and boot; absent takes the project's name (`elide-android` when the
+  /// project has none), or `<project>-<name>` for a device in [AndroidSettings.devices], with any
+  /// character `avdmanager` refuses replaced by `_`.
+  name: String(matches(Regex(#"^[a-zA-Z0-9._-]+$"#)))?
+
+  /// API level of the system image the AVD is cut from; absent takes [AndroidSettings.compileSdk].
+  /// Ignored when [systemImage] is declared.
+  api: AndroidApiLevel?
+
+  /// System image the AVD is cut from, in `sdkmanager` package form; absent takes an image already
+  /// installed for [api], else derives `system-images;android-<api>;default;<abi>` from the host
+  /// architecture.
+  systemImage: String?
+
+  /// ABI of the derived system image; absent takes the host's (`arm64-v8a` on Apple silicon and
+  /// ARM Linux, `x86_64` elsewhere). Ignored when [systemImage] is declared.
+  abi: AndroidAbi?
+
+  /// Device profile the AVD is cut from, as `avdmanager list device` names it.
+  deviceProfile: String = "pixel_6"
+}
+
+/// A Java package naming an Android namespace or application: two or more dot-separated identifiers.
+typealias AndroidPackageName = String(matches(Regex(#"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$"#)))
+
+/// A component's class, as `android:name` takes it: fully qualified, or relative to
+/// [AndroidSettings.namespace] when it starts with `.` or names no package at all.
+typealias AndroidClassName = String(matches(Regex(#"^\.?[a-zA-Z_$][a-zA-Z0-9_$]*(\.[a-zA-Z_$][a-zA-Z0-9_$]*)*$"#)))
+
+/// Name of a value resource, as `R.string.<name>` and `@string/<name>` refer to it.
+typealias AndroidResourceName = String(matches(Regex(#"^[a-zA-Z_][a-zA-Z0-9_.]*$"#)))
+
+/// Fields shared by the components an application declares.
+abstract class AndroidComponent {
+  /// `android:exported`: whether other applications may start or bind the component. Absent writes
+  /// no attribute, which Android 12 and later refuse for a component with an intent filter.
+  exported: Boolean?
+
+  /// `android:permission` a caller must hold to start or bind the component.
+  permission: String(!isEmpty)?
+}
+
+/// An `<activity>`.
+class AndroidActivity extends AndroidComponent {
+  /// Whether the activity is the application's entry in the launcher: it gains the `MAIN`/`LAUNCHER`
+  /// intent filter, and is exported unless [exported] says otherwise.
+  launcher: Boolean = false
+
+  /// `android:label`, a literal or a `@string/…` reference.
+  label: String?
+
+  /// `android:theme`, a `@style/…` reference.
+  theme: String?
+}
+
+/// A `<service>`.
+class AndroidService extends AndroidComponent {
+  /// `android:foregroundServiceType`, `|`-separated as the attribute is written (`dataSync|location`).
+  foregroundServiceType: String(!isEmpty)?
+}
+
+/// A `<receiver>`.
+class AndroidReceiver extends AndroidComponent {
+  /// Broadcast actions its intent filter accepts; empty declares no intent filter.
+  actions: Listing<String(!isEmpty)> = new {}
+}
+
+/// A `<provider>`.
+class AndroidProvider extends AndroidComponent {
+  /// `android:authorities`; `${applicationId}` is substituted as in any manifest.
+  authorities: Listing<String(!isEmpty)>(!isEmpty)
+
+  /// `android:grantUriPermissions`.
+  grantUriPermissions: Boolean?
+}
+
+/// A `<uses-feature>`.
+class AndroidUsesFeature {
+  /// `android:required`: whether a device without the feature may not install the application.
+  required: Boolean = true
+}
+
+/// Value resources the build generates into a resource root of its own, linked beneath the
+/// resources of the artifact that declares them: a resource its XML also declares resolves to the
+/// XML.
+class AndroidResourceValues {
+  /// `<string>` resources of the default configuration, by name. Values are written as given:
+  /// quotes, apostrophes, backslashes and a leading `@` or `?` are escaped for `aapt2`.
+  strings: Mapping<AndroidResourceName, String> = new {}
+}
+
+/// Android SDK settings: where the SDK lives, and which of its components the build uses.
+///
+/// The SDK is not vendored — it carries its own licenses. The build locates an installation,
+/// resolves which of its components answer for [compileSdk], and reports the `sdkmanager --install`
+/// line for anything missing; passing `--install-sdk` installs it instead, which is how its license
+/// is accepted.
+class AndroidSettings {
+  /// Android SDK root: `"managed"` for the SDK Elide provisions under `~/.elide/toolchains/android`,
+  /// `"system"` for an installed SDK only (never downloading anything), or a path. Absent reads
+  /// `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then the location the SDK installs itself in on this
+  /// platform, then the managed SDK.
+  sdk: common.FilePath?
+
+  /// Package the project's `R` class lives in and relative class names resolve against, and the
+  /// default [AndroidApplication.applicationId]. A manifest's `package`, when it declares one, must
+  /// agree. A dynamic feature module ([AndroidFeature]) keeps the `package` its own manifest
+  /// declares.
+  namespace: AndroidPackageName
+
+  /// API level the app compiles, links and dexes against: this platform's `android.jar` lands on
+  /// the compile classpath, and is passed to `aapt2 link -I` and `d8 --lib`.
+  compileSdk: AndroidApiLevel
+
+  /// Oldest API level the dex output runs on, which `d8` dexes for. Absent dexes for [compileSdk].
+  /// The merged manifest's `minSdkVersion` is this level: a manifest omitting it receives it, and one
+  /// declaring another value fails the build, since the dex would not run where it installs.
+  minSdk: AndroidApiLevel?
+
+  /// API level an application or bundle declares it was built and tested against
+  /// (`targetSdkVersion`), which decides the platform's compatibility behaviours. Declared, the
+  /// merged manifest carries it and a manifest declaring another value fails the build; absent, a
+  /// manifest's own value stands and one declaring none receives [compileSdk]. A library's manifest
+  /// never carries it.
+  targetSdk: AndroidApiLevel?
+
+  /// Build-tools release providing `aapt2`, `d8`, `zipalign` and `apksigner`. Absent takes the
+  /// newest installed release for [compileSdk], else the newest installed release newer than it,
+  /// else `<compileSdk>.0.0`.
+  buildTools: AndroidBuildToolsVersion?
+
+  /// Virtual device the `android-emulator` and `android-run-*` tasks boot, and `android-test-*`
+  /// boots when no device is attached.
+  device: AndroidDevice = new {}
+
+  /// Virtual devices instrumented tests run on by name, as Gradle's managed devices do. Every APK
+  /// gets `android-test-<artifact>-on-<name>` per device, and `android-test-<artifact>-on-all` for
+  /// all of them. Each run creates the AVD if it is missing, boots it (headless with `--no-window`)
+  /// or adopts it if it is already running, and stops it afterwards if it booted it.
+  devices: Mapping<AndroidDeviceName, AndroidDevice> = new {}
+
+  /// Artifact whose resources, assets and merged manifest the project's JVM tests run against under
+  /// Robolectric; absent takes the first application, library or bundle the project declares.
+  hostTests: artifacts.ArtifactName?
+
+  /// Configure the Hilt annotation processor (`hilt-compiler`, which must be declared under
+  /// `deps.annotationProcessor(…)`) to aggregate in this project, and transform the
+  /// superclasses of Android entry points (`@AndroidEntryPoint`) to the ones it generates.
+  hilt: Boolean = false
+}
+
+/// How an artifact is signed, and how `elide build android-keystore-<artifact>` creates the keystore
+/// it signs with.
+///
+/// No password is ever declared here: both are read from the environment, so a manifest committed
+/// to a repository carries no secret. The defaults are the Android debug conventions, which
+/// `elide build android-keystore-<artifact> --release` refuses: a release keystore declares its own
+/// [alias], [dname] and [validity], and its password is set in [passwordEnv].
+class AndroidSigning {
+  /// Keystore holding the signing key, relative to the project root.
+  keystore: common.FilePath(!isEmpty)
+
+  /// Key alias within the keystore.
+  alias: String(!isEmpty) = "androiddebugkey"
+
+  /// Environment variable holding the keystore password; unset falls back to `android`, the
+  /// password an Android debug keystore carries, except when `--release` creates the keystore.
+  passwordEnv: String(!isEmpty) = "ANDROID_KEYSTORE_PASS"
+
+  /// Environment variable holding the key password, when it differs from the store password.
+  /// Absent, or unset in the environment, reuses the store password.
+  keyPasswordEnv: String(!isEmpty)?
+
+  /// Distinguished name `elide build android-keystore-<artifact>` records in a keystore it creates;
+  /// `--release` refuses the debug one, however it is spaced.
+  dname: String(!isEmpty) = "CN=Android Debug, O=Android, C=US"
+
+  /// Days a keystore `elide build android-keystore-<artifact>` creates stays valid; `--release`
+  /// refuses this debug default.
+  validity: Int(isPositive) = 10000
+}
+
+/// Fields shared by every Android artifact built from this project's sources.
+///
+/// An application package and a library archive reach `aapt2` the same way: resources compile,
+/// the manifest merges with the manifests of the Android libraries the artifact consumes, and
+/// linking produces the `R` the code is compiled against.
+abstract class AndroidTarget extends artifacts.Artifact {
+  /// File name of the published artifact; absent takes the artifact's name plus the extension of
+  /// its kind (`.apk`, `.aar`).
+  name: common.FileName?
+
+  /// Source sets whose compiled classes the artifact carries; empty takes every non-test set.
+  sources: Listing<sources.SourceSetName> = new {}
+
+  /// Android manifest of this artifact, merged over the document the build generates from the
+  /// declarations of the artifact and with those of the libraries it consumes. It may be absent,
+  /// except for an [AndroidFeature], whose manifest names its package.
+  manifestFile: common.FilePath(!isEmpty) = "src/main/AndroidManifest.xml"
+
+  /// Resource directories compiled by `aapt2`; empty takes `src/main/res` when it exists.
+  resources: Listing<common.FilePath> = new {}
+
+  /// Directories packaged verbatim under `assets/`; empty takes `src/main/assets` when it exists.
+  assets: Listing<common.FilePath> = new {}
+
+  /// Values substituted for `${name}` placeholders while merging manifests. An application always
+  /// supplies `applicationId` too: its declared [AndroidApplication.applicationId], else
+  /// [AndroidSettings.namespace]. A library substitutes only these and leaves every other
+  /// placeholder, `${applicationId}` included, for the application that consumes it.
+  placeholders: Mapping<String, String> = new {}
+
+  /// Extra arguments appended to `aapt2 link`.
+  linkArgs: Listing<String> = new {}
+
+  /// Directories of native libraries, laid out as `<abi>/lib<name>.so`; empty takes
+  /// `src/main/jniLibs` when it exists.
+  jniLibs: Listing<common.FilePath> = new {}
+}
+
+/// How the Java resources an application's dexed classpath carries are packaged.
+///
+/// Beyond these, the defaults Android's own tooling applies always hold: class files, jar
+/// signatures and manifests, `META-INF/maven`, `META-INF/proguard`, root licence and notice files and
+/// version-control files never ship.
+class AndroidPackaging {
+  /// Java resources left out of the archive, as glob patterns matched against the entry's path with a
+  /// leading `/` (`/META-INF/{AL2.0,LGPL2.1}`, `META-INF/LICENSE*`); a pattern starting with neither
+  /// `/` nor a wildcard is rooted at `/`, as the Android Gradle Plugin reads it. `*`, `?` and `[…]`
+  /// match within one path segment, `**` across segments.
+  excludes: Listing<String(!isEmpty)> = new {}
+}
+
+/// Fields shared by the artifacts that are an installable application: an APK, and the bundle a store
+/// splits into APKs.
+abstract class AndroidApplication extends AndroidTarget {
+  /// Package the application is installed and published as. Absent takes [AndroidSettings.namespace],
+  /// which stays the package its `R` class and relative class names live in; declaring one is how a
+  /// debug build installs beside a release build of the same sources.
+  applicationId: String(matches(Regex(#"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$"#)))?
+
+  /// `android:name` of the generated manifest's `<application>`: the `Application` subclass, when
+  /// the application declares one.
+  ///
+  /// This and the declarations below are the application's own: nothing is copied between
+  /// artifacts. What is not named here is written in [manifestFile], which is merged over the
+  /// generated document: an attribute or element both declare takes the XML's value.
+  applicationClass: AndroidClassName?
+
+  /// `android:label` of the generated manifest, a literal or a `@string/…` reference.
+  label: String?
+
+  /// `android:icon` of the generated manifest, a `@mipmap/…` or `@drawable/…` reference.
+  icon: String?
+
+  /// `android:roundIcon` of the generated manifest.
+  roundIcon: String?
+
+  /// `android:theme` of the generated manifest, a `@style/…` reference.
+  theme: String?
+
+  /// `android:allowBackup` of the generated manifest.
+  allowBackup: Boolean?
+
+  /// `android:supportsRtl` of the generated manifest.
+  supportsRtl: Boolean?
+
+  /// Activities of the generated manifest, by class name.
+  activities: Mapping<AndroidClassName, AndroidActivity> = new {}
+
+  /// Services of the generated manifest, by class name.
+  services: Mapping<AndroidClassName, AndroidService> = new {}
+
+  /// Broadcast receivers of the generated manifest, by class name.
+  receivers: Mapping<AndroidClassName, AndroidReceiver> = new {}
+
+  /// Content providers of the generated manifest, by class name.
+  providers: Mapping<AndroidClassName, AndroidProvider> = new {}
+
+  /// Permissions the application requests (`<uses-permission>` of the generated manifest).
+  permissions: Listing<String(!isEmpty)> = new {}
+
+  /// Hardware and software features the application uses (`<uses-feature>` of the generated
+  /// manifest), by name.
+  usesFeatures: Mapping<String(!isEmpty), AndroidUsesFeature> = new {}
+
+  /// Value resources the build generates for this application.
+  resourceValues: AndroidResourceValues = new {}
+
+  /// `android:versionCode` of the merged manifest, replacing any the manifest declares.
+  versionCode: Int(isBetween(1, 2100000000))?
+
+  /// `android:versionName` of the merged manifest, replacing any the manifest declares.
+  versionName: String(!isEmpty)?
+
+  /// Whether this is a release build. `false` is a debug build: `d8` keeps debug information and
+  /// skips optimization, and the merged manifest marks the app `android:debuggable` unless a
+  /// manifest declares that attribute itself.
+  ///
+  /// Absent is a debug build, except under `elide build --release`, which builds a release of
+  /// every application that does not declare this.
+  release: Boolean?
+
+  /// Signing configuration. Absent, a debug build ([release] not `true`) is signed with the Android
+  /// debug keystore, `debug.keystore` in `~/.android` (or `ANDROID_USER_HOME`), created on first use
+  /// as Android tools create it; a release build is published unsigned. An APK is signed with
+  /// `apksigner`; a bundle with `jarsigner`, which is how a store's upload key is applied.
+  signing: AndroidSigning?
+
+  /// Extra arguments appended to the dexer: `d8`, or R8 when [minify] is set — so an argument only
+  /// one of them accepts fails the other.
+  dexArgs: Listing<String> = new {}
+
+  /// ABIs whose native libraries are packaged; empty packages every ABI found under
+  /// [AndroidTarget.jniLibs].
+  abiFilters: Listing<AndroidAbi> = new {}
+
+  /// Whether R8 shrinks, optimizes and obfuscates the classes before they are dexed, in place of
+  /// `d8`. Distinct from [release], which only decides whether debug information survives dexing.
+  ///
+  /// Absent is `false`, except under `elide build --release`, which shrinks an application that
+  /// declares [proguardFiles] or consumes rules a library contributes (a published archive's
+  /// `proguard.txt`, a workspace library's `consumerProguardFiles`). A bundle declaring feature
+  /// modules is never shrunk unless it says so, which is refused.
+  minify: Boolean?
+
+  /// ProGuard rule files, appended after the rules the consumed libraries contribute. Ignored
+  /// unless the application is shrunk ([minify]).
+  proguardFiles: Listing<common.FilePath> = new {}
+
+  /// How Java resources are packaged.
+  packaging: AndroidPackaging = new {}
+}
+
+/// The test runner an APK of instrumented tests declares, which `android-test-<artifact>` starts.
+class AndroidInstrumentation {
+  /// Runner class: `<instrumentation android:name>`.
+  runner: String(!isEmpty) = "androidx.test.runner.AndroidJUnitRunner"
+
+  /// Package whose process the tests run in. Absent instruments the APK itself — a
+  /// self-instrumenting test APK, which carries the code under test beside its tests.
+  targetPackage: String(!isEmpty)?
+}
+
+/// Describes an Android application package (APK) built from this project's sources.
+///
+/// The pipeline is `aapt2 compile` → `d8` → `aapt2 link` → `zipalign` → `apksigner`: resources
+/// compile to a flat archive, compiled classes and the runtime classpath dex, and the linked APK
+/// is aligned and signed (unless it is a release build declaring no [signing]) before it is
+/// published.
+class AndroidApk extends AndroidApplication {
+  /// Declares the APK an instrumented test APK: the merged manifest gains the `<instrumentation>`
+  /// element naming [AndroidInstrumentation.runner], unless the manifest declares that runner
+  /// itself.
+  instrumentation: AndroidInstrumentation?
+}
+
+/// Describes an Android library archive (AAR) built from this project's sources.
+///
+/// The archive carries the library's classes, its resources as written, the manifest it merged
+/// and the `R.txt` naming what it declares. Resources are *not* linked into it: an application
+/// links its own and its libraries' resources in one pass, which is what gives every identifier
+/// in the application one numbering.
+class AndroidAar extends AndroidTarget {
+  /// ProGuard rule files shipped in the archive as `proguard.txt`, which an application that
+  /// minifies applies ahead of its own rules — whether it consumes the archive or this project.
+  consumerProguardFiles: Listing<common.FilePath> = new {}
+
+  /// Value resources the build generates for this library; its `R.txt` names them, and an
+  /// application that consumes the archive links them.
+  resourceValues: AndroidResourceValues = new {}
+}
+
+/// Describes an Android app bundle (AAB): the publishing format Play splits into per-device APKs.
+///
+/// The pipeline is the application's own up to dexing, and then diverges: `aapt2 link` emits the
+/// manifest and resource table in protobuf form, the pieces are assembled into a bundletool
+/// *module* zip, and `bundletool build-bundle` writes the bundle. A bundle is never aligned —
+/// alignment is decided when the APKs are split out of it — and is signed with the upload key when
+/// [signing] is declared (a debug bundle declaring none with the debug key); the store re-signs the
+/// APKs it generates with the app signing key.
+class AndroidAab extends AndroidApplication {
+  /// Extra arguments appended to `bundletool build-bundle`.
+  bundleArgs: Listing<String> = new {}
+
+  /// Dynamic feature artifacts in this project, packaged as separate bundle modules.
+  features: Listing<artifacts.ArtifactName> = new {}
+}
+
+/// Delivery policy for a dynamic feature module.
+typealias AndroidFeatureDelivery = "install-time" | "on-demand"
+
+/// A separately delivered bundle module. Shared workspace/Maven libraries belong to the base;
+/// feature sources must be explicit and disjoint from the base and other features.
+///
+/// Unlike the other targets, a feature takes no defaults from the project layout: empty
+/// [sources] is an error, and empty [resources], [assets] and [jniLibs] package none. It is
+/// never published on its own, so it declares no [name].
+class AndroidFeature extends AndroidTarget {
+  /// AndroidAab artifact containing this module.
+  base: artifacts.ArtifactName
+
+  /// Delivery policy encoded in the module's distribution manifest.
+  delivery: AndroidFeatureDelivery = "on-demand"
+
+  /// Localized title resource defined by the base (for example `@string/feature_title`).
+  title: String(matches(Regex(#"^@string/[a-zA-Z0-9_]+$"#)))
+
+  /// Include this module when producing fused APKs for pre-Lollipop devices.
+  fusing: Boolean = true
+
+  /// Other feature modules this module requires, in the same bundle.
+  featureDependencies: Listing<artifacts.ArtifactName> = new {}
+}
+
+/// Short name of a library within an `Android.Libraries` family: lower-case words joined by `-`.
+typealias AndroidLibraryName = String(matches(Regex(#"^[a-z0-9]+(-[a-z0-9]+)*$"#)))
+
+/// Maven groups, after `androidx.`, whose libraries `Android.Libraries.androidx` names. Compose
+/// and AndroidX Test belong to the `compose` and `test` families, and Gradle plugin groups publish
+/// no libraries.
+local const androidxGroups: List<String> = List(
+  "a2ui", "a2ui.compose", "activity", "ads", "annotation", "annotation.keep", "appcompat",
+  "appfunctions", "appsearch", "appstate.statestore", "appstate.transform", "arch.core",
+  "asynclayoutinflater", "autofill", "benchmark", "biometric", "bluetooth", "browser", "camera",
+  "camera.featurecombinationquery", "camera.media3", "camera.viewfinder", "car", "car.app", "cardview",
+  "collection", "concurrent", "constraintlayout", "contentpager", "coordinatorlayout", "core",
+  "core.locationbutton", "core.uwb", "credentials", "credentials.providerevents",
+  "credentials.registry", "cursoradapter", "customview", "datastore", "documentfile", "draganddrop",
+  "drawerlayout", "dynamicanimation", "emoji", "emoji2", "enterprise", "exifinterface", "fragment",
+  "games", "gaming", "glance", "glance.adaptive", "glance.wear", "graphics", "gridlayout", "health",
+  "health.connect", "heifwriter", "hilt", "ink", "input", "interpolator", "javascriptengine",
+  "leanback", "legacy", "lifecycle", "loader", "localbroadcastmanager", "media", "media2", "media3",
+  "mediarouter", "metrics", "multidex", "navigation", "navigation3", "navigationevent", "paging",
+  "palette", "pdf", "percentlayout", "performance", "photopicker", "preference", "print",
+  "privacysandbox.activity", "privacysandbox.ads", "privacysandbox.library", "privacysandbox.plugins",
+  "privacysandbox.sdkruntime", "privacysandbox.tools", "privacysandbox.ui", "profileinstaller",
+  "recommendation", "recyclerview", "remotecallback", "resourceinspection", "room", "room3",
+  "savedstate", "security", "sharetarget", "slice", "slidingpanelayout", "sqlite", "startup",
+  "swiperefreshlayout", "text", "textclassifier", "tracing", "transition", "tv", "tvprovider", "ui",
+  "vectordrawable", "versionedparcelable", "viewpager", "viewpager2", "wear", "wear.compose",
+  "wear.compose.remote", "wear.protolayout", "wear.tiles", "wear.watchface", "wear.watchfacepush",
+  "web", "webgpu", "webkit", "window", "window.extensions.core", "work", "xr.arcore", "xr.compose",
+  "xr.compose.material3", "xr.glimmer", "xr.projected", "xr.runtime", "xr.scenecore"
+)
+
+/// Maven groups, after `androidx.compose.`, whose libraries `Android.Libraries.compose` names.
+local const composeGroups: List<String> = List(
+  "animation", "foundation", "material", "material3", "material3.adaptive", "runtime", "ui"
+)
+
+/// Compose libraries published outside the group their short name reads as.
+local const composeExceptions: Map<String, String> = Map(
+  "material3-adaptive-navigation-suite", "androidx.compose.material3:material3-adaptive-navigation-suite"
+)
+
+/// Play services libraries (`com.google.android.gms:play-services-<name>`) by short name.
+local const playServicesNames: List<String> = List(
+  "ads", "ads-api", "ads-base", "ads-identifier", "ads-lite", "afs-native", "all-wear", "analytics",
+  "analytics-impl", "appindex", "appindexing", "appinvite", "appsearch", "appset", "appstate",
+  "audience", "auth", "auth-api-phone", "auth-base", "auth-blockstore", "awareness", "base",
+  "base-testing", "basement", "cam-feature-combo-query", "camera-low-light-boost", "cast",
+  "cast-framework", "cast-tv", "clearcut", "cloud-messaging", "code-scanner", "contextmanager",
+  "cronet", "device-posture", "deviceperformance", "drive", "dtdi", "fido", "fitness", "flags",
+  "fraudprotect", "games", "games-v2", "games-v2-native-c", "gass", "gcm", "geocoder", "gni-native-c",
+  "home", "identity", "identity-credentials", "iid", "instantapps", "litert", "litert-compatibility",
+  "location", "maps", "maps3d", "measurement", "measurement-api", "measurement-base",
+  "measurement-impl", "measurement-sdk", "measurement-sdk-api", "media-effect-enhancement",
+  "media-effect-studiosound", "mlkit-barcode-scanning", "mlkit-document-scanner",
+  "mlkit-face-detection", "mlkit-image-labeling", "mlkit-image-labeling-custom", "mlkit-language-id",
+  "mlkit-smart-reply", "mlkit-subject-segmentation", "mlkit-text-recognition",
+  "mlkit-text-recognition-chinese", "mlkit-text-recognition-common",
+  "mlkit-text-recognition-devanagari", "mlkit-text-recognition-japanese",
+  "mlkit-text-recognition-korean", "nearby", "oss-licenses", "pal", "panorama",
+  "password-complexity", "pay", "phenotype", "places", "places-placereport", "plus", "recaptcha",
+  "recaptchabase", "remotegestures", "safebrowsing", "safetynet", "stats", "streamprotect",
+  "tagmanager", "tagmanager-api", "tagmanager-v4-impl", "tasks", "tasks-native-c",
+  "tflite-acceleration-service", "tflite-gpu", "tflite-impl", "tflite-java", "tflite-support",
+  "threadnetwork", "time", "vision", "vision-common", "vision-face-contour-internal",
+  "vision-image-label", "vision-image-labeling-internal", "wallet", "wearable"
+)
+
+/// AndroidX Test libraries besides the runner and Espresso, by short name.
+local const androidTestModules: Map<String, String> = Map(
+  "core", "androidx.test:core",
+  "core-ktx", "androidx.test:core-ktx",
+  "rules", "androidx.test:rules",
+  "ext-junit", "androidx.test.ext:junit",
+  "ext-junit-ktx", "androidx.test.ext:junit-ktx",
+  "ext-truth", "androidx.test.ext:truth"
+)
+
+/// Espresso libraries (`androidx.test.espresso:espresso-<name>`) by short name.
+local const espressoNames: List<String> = List(
+  "accessibility", "contrib", "core", "idling-resource", "intents", "remote", "web"
+)
+
+/// AndroidX Test releases, keyed by the `major.minor` of their runner: the newest version of each
+/// library released with it. `espresso` versions every Espresso library.
+local const androidTestReleases: Map<String, Map<String, String>> = Map(
+  "1.5", Map(
+    "androidx.test:core", "1.5.0", "androidx.test:core-ktx", "1.5.0", "androidx.test:rules", "1.5.0",
+    "androidx.test.ext:junit", "1.1.5", "androidx.test.ext:junit-ktx", "1.1.5",
+    "androidx.test.ext:truth", "1.5.0", "espresso", "3.5.1"
+  ),
+  "1.6", Map(
+    "androidx.test:core", "1.6.1", "androidx.test:core-ktx", "1.6.1", "androidx.test:rules", "1.6.1",
+    "androidx.test.ext:junit", "1.2.1", "androidx.test.ext:junit-ktx", "1.2.1",
+    "androidx.test.ext:truth", "1.6.0", "espresso", "3.6.1"
+  ),
+  "1.7", Map(
+    "androidx.test:core", "1.7.0", "androidx.test:core-ktx", "1.7.0", "androidx.test:rules", "1.7.0",
+    "androidx.test.ext:junit", "1.3.0", "androidx.test.ext:junit-ktx", "1.3.0",
+    "androidx.test.ext:truth", "1.7.0", "espresso", "3.7.0"
+  )
+)
+
+/// Fails evaluation naming the family a short name was declared in and the name.
+local const function unknownAndroidLibrary(family: String, name: String): nothing =
+  throw("Android.Libraries.\(family): no library of the `\(family)` family is named \"\(name)\"")
+
+/// `group:artifact` of [name] in a family publishing under [groups], each after [prefix].
+///
+/// A short name is a group's segments after [prefix] joined by `-`, then the rest of the
+/// artifact's name: `core-ktx` is `androidx.core:core-ktx`, and `wear-compose-material3` is
+/// `androidx.wear.compose:compose-material3`. The longest group that matches wins.
+local const function androidModule(family: String, prefix: String, groups: List<String>, name: String): String =
+  let (candidates = groups.filter((g) ->
+    let (dashed = g.replaceAll(".", "-")) name == dashed || name.startsWith("\(dashed)-")
+  ))
+    if (candidates.isEmpty) unknownAndroidLibrary(family, name)
+    else
+      let (group = candidates.maxBy((g) -> g.length))
+        let (lead = group.split(".").dropLast(1).join("-"))
+          "\(prefix)\(group):\(if (lead.isEmpty) name else name.drop(lead.length + 1))"
+
+/// Coordinate of the AndroidX Test library [library] (`group:artifact`) released with [runner].
+local const function androidTestCoordinate(runner: String, library: String, key: String): jvm.MavenCoordinate =
+  let (train = runner.split(".").take(2).join("."))
+    let (release = androidTestReleases.getOrNull(train))
+      if (release == null)
+        throw("Android.Libraries.test: runner \(runner) is from no AndroidX Test release Elide knows (\(androidTestReleases.keys.join(", "))); declare \(library) under `deps.instrumentedTests(…)` instead")
+      else "\(library):\(release[key])"
+
+/// Jetpack Compose libraries, versioned by the Compose BOM or by one Compose release.
+class ComposeLibraries {
+  /// Version of the Compose BOM (`androidx.compose:compose-bom`): each module takes the version the
+  /// BOM lists for it.
+  bom: jvm.MavenResolutionVersion?
+
+  /// One Compose release every module is declared at, in place of [bom]. Material 3 is released on
+  /// its own schedule, so it takes the BOM, or a `maven:` entry of its own.
+  version: jvm.MavenResolutionVersion?
+
+  /// Modules by short name, the group's last segment and then the rest of the artifact's name:
+  /// `ui`, `ui-tooling`, `foundation`, `material3`, `material-icons-extended`, `runtime-livedata`.
+  modules: Listing<AndroidLibraryName> = new {}
+
+  /// Expanded coordinates; a module carries no version of its own under a BOM.
+  fixed libraries: Listing<jvm.MavenCoordinate> =
+    if (bom != null && version != null)
+      throw("Android.Libraries.compose: declare `bom` or `version`, not both")
+    else if (bom == null && version == null && !modules.isEmpty)
+      throw("Android.Libraries.compose: declare `bom` or `version`")
+    else
+      new Listing<jvm.MavenCoordinate> {
+        for (name in modules) {
+          let (library = composeExceptions.getOrNull(name)
+            ?? androidModule("compose", "androidx.compose.", composeGroups, name))
+            if (version != null) "\(library):\(version)" else library
+        }
+      }
+}
+
+/// AndroidX Test libraries for instrumented tests, at the release of [runner].
+class TestLibraries {
+  /// Version of `androidx.test:runner`, which runs instrumented tests (`AndroidJUnitRunner`). Its
+  /// `major.minor` selects the AndroidX Test release the other libraries are taken from.
+  runner: jvm.MavenResolutionVersion
+
+  /// AndroidX Test libraries by short name: `core`, `core-ktx`, `rules`, `ext-junit`,
+  /// `ext-junit-ktx`, `ext-truth`.
+  modules: Listing<AndroidLibraryName> = new {}
+
+  /// Espresso libraries by short name: `core`, `contrib`, `intents`, `accessibility`, `web`,
+  /// `idling-resource`, `remote`.
+  espresso: Listing<AndroidLibraryName> = new {}
+
+  /// Expanded instrumented-test coordinates; consumed by the manifest reader.
+  fixed libraries: Listing<jvm.MavenCoordinate> = new {
+    "androidx.test:runner:\(runner)"
+    for (name in modules) {
+      let (library = androidTestModules.getOrNull(name) ?? unknownAndroidLibrary("test", name))
+        androidTestCoordinate(runner, library, library)
+    }
+    for (name in espresso) {
+      if (espressoNames.contains(name))
+        androidTestCoordinate(runner, "androidx.test.espresso:espresso-\(name)", "espresso")
+      else unknownAndroidLibrary("test.espresso", name)
+    }
+  }
+}
+
+/// Recipe for Android libraries by family and short name: an entry of a `dependencies` listing,
+/// written one family at a time as `Android.androidx(…)`, `Android.compose(…)`,
+/// `Android.composeBom(…)`, `Android.material(…)`, `Android.playServices(…)`, `Android.test(…)` and
+/// `Android.robolectric(…)`.
+///
+/// A name a family does not know fails evaluation. A library no family names is declared as an
+/// ordinary `maven:` entry.
+class Libraries extends deps.DependencyRecipe {
+  /// AndroidX libraries by short name, to their versions: `core-ktx` is `androidx.core:core-ktx`,
+  /// `activity-compose` is `androidx.activity:activity-compose`, and a library in a nested group
+  /// leads with its segments: `wear-compose-material3` is `androidx.wear.compose:compose-material3`.
+  androidx: Mapping<AndroidLibraryName, jvm.MavenResolutionVersion> = new {}
+
+  /// Jetpack Compose libraries.
+  compose: ComposeLibraries?
+
+  /// Version of Material Components for Android (`com.google.android.material:material`).
+  material: jvm.MavenResolutionVersion?
+
+  /// Play services libraries by short name, to their versions: `location` is
+  /// `com.google.android.gms:play-services-location`.
+  playServices: Mapping<AndroidLibraryName, jvm.MavenResolutionVersion> = new {}
+
+  /// AndroidX Test libraries, reaching instrumented test runs only.
+  test: TestLibraries?
+
+  /// Version of Robolectric, reaching host test runs only, with the JUnit vintage engine that runs
+  /// its JUnit 4 runners.
+  robolectric: jvm.MavenResolutionVersion?
+
+  /// The Compose BOM, when [compose] names one: policy of the graphs the owner of this entry
+  /// reaches, not a dependency; consumed by the manifest reader.
+  fixed boms: Listing<jvm.MavenBomCoordinate> = new {
+    when (compose?.bom != null) { "androidx.compose:compose-bom:\(compose!!.bom)" }
+  }
+
+  /// Expanded library coordinates; consumed by the manifest reader.
+  fixed libraries: Listing<jvm.MavenCoordinate> = new {
+    for (name, version in androidx) {
+      "\(androidModule("androidx", "androidx.", androidxGroups, name)):\(version)"
+    }
+    when (compose != null) { ...compose!!.libraries }
+    when (material != null) { "com.google.android.material:material:\(material)" }
+    for (name, version in playServices) {
+      if (playServicesNames.contains(name)) "com.google.android.gms:play-services-\(name):\(version)"
+      else unknownAndroidLibrary("playServices", name)
+    }
+  }
+
+  /// Expanded host-test coordinates; consumed by the manifest reader, which adds the vintage engine
+  /// at the JUnit Platform release Elide runs tests with.
+  fixed hostTestLibraries: Listing<jvm.MavenCoordinate> = new {
+    when (robolectric != null) { "org.robolectric:robolectric:\(robolectric)" }
+  }
+
+  /// Expanded instrumented-test coordinates; consumed by the manifest reader.
+  fixed instrumentedTestLibraries: Listing<jvm.MavenCoordinate> = new {
+    when (test != null) { ...test!!.libraries }
+  }
+}
+
+/// Recipe: AndroidX libraries by short name, to their versions; see [Libraries.androidx].
+function androidx(libraries: Mapping<AndroidLibraryName, jvm.MavenResolutionVersion>): Libraries = new {
+  androidx = libraries
+}
+
+/// Recipe: Play services libraries by short name, to their versions; see [Libraries.playServices].
+function playServices(libraries: Mapping<AndroidLibraryName, jvm.MavenResolutionVersion>): Libraries = new {
+  playServices = libraries
+}
+
+/// Recipe: Material Components for Android at [version].
+function material(version: jvm.MavenResolutionVersion): Libraries = new { material = version }
+
+/// Recipe: the Jetpack Compose modules [names], each at the Compose release [release].
+function compose(release: jvm.MavenResolutionVersion, names: Listing<AndroidLibraryName>): Libraries = new {
+  compose = new ComposeLibraries { version = release; modules = names }
+}
+
+/// Recipe: the Jetpack Compose modules [names], versioned by the Compose BOM at [version]. The BOM
+/// is policy of the graphs the owner of this entry reaches.
+function composeBom(version: jvm.MavenResolutionVersion, names: Listing<AndroidLibraryName>): Libraries = new {
+  compose = new ComposeLibraries { bom = version; modules = names }
+}
+
+/// Recipe: AndroidX Test libraries, reaching instrumented test runs only; see [TestLibraries].
+function test(libraries: TestLibraries): Libraries = new { test = libraries }
+
+/// Recipe: Robolectric at [version], reaching host test runs only, with the JUnit vintage engine
+/// that runs its JUnit 4 runners.
+function robolectric(version: jvm.MavenResolutionVersion): Libraries = new { robolectric = version }
+
+/// An installable application (APK) built from this project's sources.
+function apk(): AndroidApk = new {}
+
+/// A library archive (AAR) other Android projects consume.
+function aar(): AndroidAar = new {}
+
+/// An app bundle (AAB), the format an app store splits into APKs.
+function aab(): AndroidAab = new {}
+
+/// A dynamic feature of the application artifact [application], titled by the string resource [label].
+function feature(
+  application: artifacts.ArtifactName,
+  label: String(matches(Regex(#"^@string/[a-zA-Z0-9_]+$"#)))
+): AndroidFeature = new {
+  base = application
+  title = label
+}

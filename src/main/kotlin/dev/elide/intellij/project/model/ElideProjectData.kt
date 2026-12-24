@@ -49,6 +49,13 @@ data class ElideProjectData(
   val workspaceRoot: String? = null,
   /** Directories of the members this project is the workspace root of, empty when it is the root of none. */
   val members: List<String> = emptyList(),
+  /** What the effective Elide reported during sync; see [ElideCapabilitiesData]. */
+  val capabilities: ElideCapabilitiesData? = null,
+  /**
+   * Whether the manifest turned editor type generation off (`dev.types = false`) or automatic flag types off
+   * (`flags { types = false }`).
+   */
+  val typesDisabled: Boolean = false,
 ) : Serializable {
   /** Kotlin facet configuration derived from the manifest's `kotlin` block. */
   data class KotlinFacetData(
@@ -76,6 +83,7 @@ data class ElideProjectData(
       project: ElideResolvedProject,
       workspace: ElideResolvedWorkspace,
       buildTasks: List<ElideBuildTaskInfo> = emptyList(),
+      capabilities: ElideCapabilitiesData? = null,
     ): ElideProjectData {
       val manifest = project.manifest
       val isRoot = project.root == workspace.root.root
@@ -105,6 +113,8 @@ data class ElideProjectData(
           else buildTasksOf(project.name, buildTasks)),
         workspaceRoot = if (isRoot) null else workspace.root.root.toCanonicalPath(),
         members = if (isRoot) workspace.members.map { it.root.toCanonicalPath() } else emptyList(),
+        capabilities = capabilities,
+        typesDisabled = manifest.dev.types == false || manifest.flags?.types == false,
       )
     }
   }

@@ -3,6 +3,7 @@
 package dev.elide.tooling.manifest.coverage
 
 import kotlin.Boolean
+import kotlin.Double
 import kotlin.String
 import kotlin.Suppress
 import kotlin.collections.List
@@ -11,11 +12,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Abstract type specifying a coverage report.
+ * A coverage report in one format.
  */
 public interface CoverageReport {
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   public val name: String
 }
@@ -26,40 +27,83 @@ public interface CoverageReport {
 public interface JvmCoverageReport : CoverageReport
 
 /**
- * Coverage report in HTML format.
+ * JVM coverage as HTML pages.
  */
 @Serializable
 @SerialName("elide.coverage.HtmlCoverageReport")
 public data class HtmlCoverageReport(
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   override val name: String,
 ) : JvmCoverageReport
 
 /**
- * Coverage report in XML format.
+ * JVM coverage as XML.
  */
 @Serializable
 @SerialName("elide.coverage.XmlCoverageReport")
 public data class XmlCoverageReport(
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   override val name: String,
 ) : JvmCoverageReport
 
 /**
- * Coverage report in CSV format.
+ * JVM coverage as CSV.
  */
 @Serializable
 @SerialName("elide.coverage.CsvCoverageReport")
 public data class CsvCoverageReport(
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   override val name: String,
 ) : JvmCoverageReport
+
+/**
+ * Minimum JVM coverage for `elide test` to pass, over every analyzed class in the run. Unset
+ * ratios are not enforced; a set one fails the run when coverage is missing or measured nothing.
+ */
+@Serializable
+@SerialName("elide.coverage.JvmCoverageMinimum")
+public data class JvmCoverageMinimum(
+  /**
+   * Minimum ratio of covered lines.
+   */
+  public val line: Double? = null,
+  /**
+   * Minimum ratio of covered branches.
+   */
+  public val branch: Double? = null,
+)
+
+/**
+ * Minimum guest JavaScript/TypeScript coverage for `elide test` to pass. Unset ratios are not
+ * enforced; a set one fails the run when coverage is missing or measured nothing.
+ */
+@Serializable
+@SerialName("elide.coverage.JsCoverageMinimum")
+public data class JsCoverageMinimum(
+  /**
+   * Minimum ratio of covered lines.
+   */
+  public val line: Double? = null,
+)
+
+/**
+ * Minimum guest Python coverage for `elide test` to pass. Unset ratios are not enforced; a set one
+ * fails the run when coverage is missing or measured nothing.
+ */
+@Serializable
+@SerialName("elide.coverage.PythonCoverageMinimum")
+public data class PythonCoverageMinimum(
+  /**
+   * Minimum ratio of covered lines.
+   */
+  public val line: Double? = null,
+)
 
 /**
  * Settings for JVM coverage, collected by JaCoCo.
@@ -77,6 +121,10 @@ public data class JvmCoverageSettings(
    * and reports coverage nothing can exercise.
    */
   public val excludes: List<String> = emptyList(),
+  /**
+   * Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+   */
+  public val minimum: JvmCoverageMinimum = JvmCoverageMinimum(),
 )
 
 /**
@@ -89,6 +137,27 @@ public data class JsCoverageSettings(
    * Source roots to report coverage for; empty reports everything under the project root.
    */
   public val paths: List<String> = emptyList(),
+  /**
+   * Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+   */
+  public val minimum: JsCoverageMinimum = JsCoverageMinimum(),
+)
+
+/**
+ * Settings for guest Python coverage. Virtual environments, installed packages and the standard
+ * library are never reported.
+ */
+@Serializable
+@SerialName("elide.coverage.PythonCoverageSettings")
+public data class PythonCoverageSettings(
+  /**
+   * Source roots to report coverage for; empty reports everything under the project root.
+   */
+  public val paths: List<String> = emptyList(),
+  /**
+   * Minimum coverage enforced by `elide test`; reports are still written when it is not met.
+   */
+  public val minimum: PythonCoverageMinimum = PythonCoverageMinimum(),
 )
 
 /**
@@ -108,14 +177,23 @@ public data class CoverageSettings(
    */
   public val scope: CoverageScope = CoverageScope.Tests,
   /**
-   * Configure JVM coverage settings.
+   * Reports, exclusions and minimum for JVM code.
    */
   public val jvm: JvmCoverageSettings = JvmCoverageSettings(),
   /**
-   * Configure guest JavaScript/TypeScript coverage settings.
+   * Source roots and minimum for JavaScript and TypeScript.
    */
   public val js: JsCoverageSettings = JsCoverageSettings(),
+  /**
+   * Source roots and minimum for Python.
+   */
+  public val python: PythonCoverageSettings = PythonCoverageSettings(),
 )
+
+/**
+ * A coverage ratio: covered over total, from `0.0` (nothing) to `1.0` (everything).
+ */
+public typealias CoverageRatio = Double
 
 /**
  * Task kinds which collect coverage once it is enabled.

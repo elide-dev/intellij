@@ -1,6 +1,6 @@
 amends "elide:project.pkl"
-import "elide:Jvm.pkl" as Jvm
-import "elide:Sources.pkl" as Sources
+import "elide:jvm.pkl" as Jvm
+import "elide:sources.pkl" as Sources
 
 local parser = project("parser")
 local report = project("report")
@@ -26,16 +26,12 @@ sources {
 }
 
 dependencies {
-  maven {
-    packages {
-      // Neither `model` nor Guava is declared here, yet both are on this project's classpath:
-      // a workspace artifact carries its own project's classpath transitively.
-      parser
-      // The long form names the artifact explicitly; needed when a project publishes more than
-      // one JAR, and harmless when it publishes exactly one.
-      report.artifact("report")
-    }
-  }
+  // Neither `model` nor Guava is declared here, yet both are on this project's classpath:
+  // a workspace artifact carries its own project's classpath transitively.
+  parser
+  // The long form names the artifact explicitly; needed when a project publishes more than
+  // one JAR, and harmless when it publishes exactly one.
+  report.artifact("report")
 }
 
 artifacts {

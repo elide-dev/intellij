@@ -2,12 +2,22 @@
 ///
 /// In a workspace, a member inherits every setting of the root's `publishing` block except `maven.artifactId` and
 /// `maven.artifacts`; a setting the member declares overrides the inherited one.
+///
+/// ```
+/// import "elide:publishing.pkl" as Publishing
+///
+/// publishing {
+///   maven {
+///     groupId = "com.example"
+///     repositories { ["central"] = Publishing.centralPortal() }
+///   }
+/// }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.publishing
 
-import "Artifacts.pkl" as artifacts
-import "Base.pkl" as common
-import "Jvm.pkl" as jvm
+import "artifacts.pkl" as artifacts
+import "base.pkl" as common
 
 /// A Maven `groupId` or `artifactId`: segments of letters, digits, `_` and `-`, separated by single dots.
 typealias MavenIdentifier = String(matches(Regex(#"[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)*"#)))
@@ -119,8 +129,39 @@ class CentralPortal {
   publishingType: CentralPublishingType = "USER_MANAGED"
 }
 
+/// Credentials written for a repository to publish to. `ELIDE_MAVEN_<NAME>_USERNAME` and
+/// `ELIDE_MAVEN_<NAME>_PASSWORD` come first.
+class PublishingCredentials {
+  /// Username used for authentication with the remote repository.
+  username: String? = null
+
+  /// Password used for authentication with the remote repository.
+  password: String? = null
+
+  /// NTLM domain; setting either NTLM field selects connection-bound NTLM authentication.
+  ntlmDomain: String? = null
+
+  /// NTLM workstation name, when required by the repository.
+  ntlmWorkstation: String? = null
+}
+
+/// A Maven repository `elide publish --to <name>` publishes to.
+class PublishingMavenRepository {
+  /// Descriptive name of the repository.
+  name: String? = null
+
+  /// What the repository holds.
+  description: String? = null
+
+  /// Credentials for this repository.
+  credentials: PublishingCredentials = new {}
+
+  /// URL where this repository can be accessed.
+  url: common.RepositoryUrl
+}
+
 /// A repository `elide publish --to <name>` publishes to: a Maven repository, or Maven Central.
-typealias PublishingRepository = jvm.MavenRepository | CentralPortal
+typealias PublishingRepository = PublishingMavenRepository | common.RepositoryUrl | CentralPortal
 
 /// Publishes the project's JARs as a Maven package.
 class MavenPublishing {
@@ -143,7 +184,7 @@ class MavenPublishing {
   /// Remote repositories `elide publish --to <name>` publishes to, by name. Credentials come from the
   /// `ELIDE_MAVEN_<NAME>_USERNAME` and `ELIDE_MAVEN_<NAME>_PASSWORD` environment variables.
   repositories: Mapping<String, PublishingRepository> = new {
-    default = (repo) -> new jvm.MavenRepositorySpec {
+    default = (repo) -> new PublishingMavenRepository {
       name = repo
     }
   }
@@ -158,3 +199,9 @@ class PublishingSettings {
   /// Publish the project's JARs as a Maven package.
   maven: MavenPublishing?
 }
+
+/// The Central Portal, which publishes to Maven Central.
+function centralPortal(): CentralPortal = new {}
+
+/// The Maven repository at [address].
+function repository(address: common.RepositoryUrl): PublishingMavenRepository = new { url = address }

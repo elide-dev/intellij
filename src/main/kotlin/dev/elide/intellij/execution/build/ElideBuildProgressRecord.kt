@@ -35,6 +35,14 @@ internal class ElideBuildProgressRecord private constructor(private val fields: 
       val detail = string("reason") ?: durationMillis?.let { "${it}ms" }
       "$mark ${label()}${detail?.let { " ($it)" }.orEmpty()}\n"
     }
+    "tool" -> when (string("state")) {
+      "installed" -> "✓ ${string("name")} ${string("version").orEmpty()}".trimEnd() + " installed\n"
+      "failed" -> "✗ ${string("name")} ${string("version").orEmpty()}".trimEnd() + " failed\n"
+      else -> null
+    }
+    "device" -> "Device: ${string("name") ?: string("serial")}\n"
+    "trace" -> "Trace: ${string("path")}\n"
+    "dependencies" -> number("resolved")?.let { "${string("ecosystem")}: $it resolved\n" }
     "build-finished" -> "${if (outcome == "success") "✓" else "✗"} " +
       (message ?: if (outcome == "success") "Build successful" else "Build failed") +
       durationMillis?.let { " (${it}ms)" }.orEmpty() + "\n"
@@ -58,6 +66,11 @@ internal class ElideBuildProgressRecord private constructor(private val fields: 
         "step-started", "step-progress", "step-finished" -> !record.task.isNullOrBlank() && !record.step.isNullOrBlank()
         "message" -> record.string("text") != null && record.string("level") in LEVELS
         "build-finished" -> record.outcome == "success" || record.outcome == "failure"
+        "tool" -> record.string("name") != null && record.string("state") != null
+        "device" -> record.string("serial") != null
+        "trace" -> record.string("path") != null
+        "dependency" -> record.string("id") != null
+        "dependencies" -> record.string("ecosystem") != null
         else -> false
       }
       return record.takeIf { valid }

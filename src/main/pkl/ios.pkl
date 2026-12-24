@@ -1,0 +1,198 @@
+/// iOS application and Swift library targets and build settings.
+///
+/// Elide builds iOS code on Apple silicon, on macOS with Xcode installed: for the iOS simulator, or
+/// under `elide build --release` for devices. Each artifact compiles the sources of its own selected
+/// source sets: an app is Swift when those hold Swift, else Kotlin compiled with Kotlin/Native; a
+/// [SwiftLibrary] is Swift. Swift reaches Kotlin only through a `Kotlin.Framework` it names in
+/// [IosTarget.links]; the Kotlin/Native products (`Kotlin.Klib`, `Kotlin.Framework`,
+/// `Kotlin.NativeExecutable`) are declared with `elide:kotlin.pkl`.
+///
+/// ```
+/// import "elide:ios.pkl" as Ios
+///
+/// ios { bundleId = "com.example.shop" }
+/// artifacts { ["app"] = Ios.app() }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.ios
+
+import "artifacts.pkl" as artifacts
+import "base.pkl" as common
+import "dependencies.pkl" as deps
+import "sources.pkl" as sources
+
+/// Identifier an application is installed under (`CFBundleIdentifier`): two or more dot-separated
+/// segments of letters, digits and `-`.
+typealias IosBundleId = String(matches(Regex(#"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"#)))
+
+/// An iOS version, as `MinimumOSVersion` takes it: `15`, `15.0` or `15.0.1`.
+typealias IosVersion = String(matches(Regex(#"\d+(\.\d+){0,2}"#)))
+
+/// A device family an application runs on (`UIDeviceFamily`).
+typealias IosFamily = "iphone" | "ipad"
+
+/// An interface orientation an application supports (`UISupportedInterfaceOrientations`).
+typealias IosOrientation = "portrait" | "portraitUpsideDown" | "landscapeLeft" | "landscapeRight"
+
+/// A simulator device type in standard form: Apple's name for it lowercased, every run of other
+/// characters one `-` (`iphone-17-pro`, `iphone-17e`, `iphone-air`, `ipad-pro-13-inch-m5`).
+typealias IosSimulatorDeviceType = String(matches(Regex("[a-z0-9]+(-[a-z0-9]+)*")))
+
+/// Simulator `elide run` and `elide test` create and boot for this project.
+class IosSimulator {
+  /// Name of the simulator; absent takes `elide-<project name>`.
+  name: String(!isEmpty)?
+
+  /// Device type the simulator is created as (`iphone-17-pro`); absent takes the runtime's first iPhone.
+  deviceType: IosSimulatorDeviceType?
+
+  /// Runtime the simulator is created with, by version (`26.5`), name (`iOS 26.5`) or identifier;
+  /// absent takes the newest installed iOS runtime.
+  runtime: String(!isEmpty)?
+}
+
+/// Settings of a project whose iOS sources are Swift.
+class SwiftSettings {
+  /// Extra arguments passed to `swiftc` in every compilation, before the sources (`-swift-version`,
+  /// `6`, `-strict-concurrency=complete`, `-DFLAG`).
+  compilerArgs: Listing<String> = new {}
+}
+
+/// Settings shared by every iOS artifact of this project.
+class IosSettings {
+  /// Bundle identifier of the project's application when it declares none of its own.
+  bundleId: IosBundleId?
+
+  /// Oldest iOS release the application runs on (`MinimumOSVersion`); Elide builds for 15.0 and
+  /// later, from Kotlin and from Swift.
+  deploymentTarget: IosVersion = "15.0"
+
+  /// Name shown under the application's icon (`CFBundleDisplayName`); absent takes the project's
+  /// name.
+  displayName: String(!isEmpty)?
+
+  /// Device families the application runs on (`UIDeviceFamily`).
+  families: Listing<IosFamily>(!isEmpty) = new { "iphone"; "ipad" }
+
+  /// Interface orientations the application supports on iPhone (`UISupportedInterfaceOrientations`);
+  /// on iPad every orientation is supported.
+  orientations: Listing<IosOrientation>(!isEmpty) = new { "portrait"; "landscapeLeft"; "landscapeRight" }
+
+  /// Simulator the run and test commands create and boot.
+  simulator: IosSimulator = new {}
+
+  /// Swift compiler settings, applied when this project's iOS sources are Swift.
+  swift: SwiftSettings = new {}
+}
+
+/// A Swift package (SwiftPM) Swift imports (`Ios.swiftPackage(url, products)`), written as an entry of
+/// the project's `dependencies` listing or of an iOS source set holding Swift: resolved and built
+/// for the build's target by Xcode, pinned by the `Package.resolved` the first build writes beside
+/// `elide.pkl`, and linked into each app. Xcode builds one package graph per project, so every Swift
+/// link of the project links its packages; a source set's packages also reach the other projects
+/// whose Swift links an `Ios.SwiftLibrary` compiling that set. Exactly one of [from], [exact],
+/// [branch] and [revision] says which version. It is never a member of a group.
+class SwiftPackage extends deps.PlatformPackage {
+  /// Git URL of the package.
+  url: String(!isEmpty)
+
+  /// Lowest version accepted, up to the next major one.
+  from: String(!isEmpty)?
+
+  /// The one version accepted.
+  exact: String(!isEmpty)?
+
+  /// Branch followed.
+  branch: String(!isEmpty)?
+
+  /// Commit used.
+  revision: String(!isEmpty)?
+
+  /// Products of the package the Swift imports (`import <product>`).
+  products: Listing<String(!isEmpty)>(!isEmpty)
+}
+
+/// Fields shared by every iOS artifact built from this project's sources.
+abstract class IosTarget extends artifacts.Artifact {
+  /// Source sets compiled into the artifact; empty takes every non-test iOS source set. Only the
+  /// artifact's own language is compiled from them: Kotlin beside an app's Swift is a
+  /// `Kotlin.Framework`'s to compile.
+  sources: Listing<sources.SourceSetName> = new {}
+
+  /// `Kotlin.Framework` and [SwiftLibrary] products the artifact's Swift imports and links: an
+  /// artifact key of this project, or `project("member").artifact("key")`.
+  links: Listing<artifacts.ArtifactInput> = new {}
+}
+
+/// How a release build of an application (`elide build --release`) is signed.
+///
+/// No secret is declared here: the identity's private key stays in the keychain `codesign` reads.
+class IosSigning {
+  /// Signing identity in the keychain search list: a certificate's common name
+  /// (`Apple Distribution: Example Inc (ABCDE12345)`) or its SHA-1 fingerprint.
+  identity: String(!isEmpty)
+
+  /// Provisioning profile (`.mobileprovision`) embedded in the application, relative to the project root.
+  profile: common.FilePath(!isEmpty)
+
+  /// Entitlements property list the application declares, relative to the project root. The
+  /// application identifier, team identifier and `get-task-allow` always come from [profile].
+  entitlements: common.FilePath(!isEmpty)?
+}
+
+/// An iOS application: a simulator `.app` bundle signed ad hoc, or under `elide build --release` a
+/// device `.ipa`.
+class IosApp extends IosTarget {
+  /// File name of the published artifact without its extension; absent takes the artifact's name.
+  name: common.FileName?
+
+  /// Identifier the application is installed under (`CFBundleIdentifier`); absent takes
+  /// `ios.bundleId`.
+  bundleId: IosBundleId?
+
+  /// A `Kotlin.NativeExecutable` bundled as the app's executable, in place of compiling one.
+  executable: artifacts.ArtifactInput?
+
+  /// User-visible version (`CFBundleShortVersionString`).
+  version: String(!isEmpty) = "1.0"
+
+  /// Build number (`CFBundleVersion`).
+  build: String(!isEmpty) = "1"
+
+  /// Property list merged key by key over the generated `Info.plist`; absent takes
+  /// `src/iosMain/Info.plist` or `src/main/Info.plist` when one exists.
+  infoPlist: common.FilePath(!isEmpty)?
+
+  /// Asset catalogs (`.xcassets` directories) compiled with `actool`; empty takes every
+  /// `*.xcassets` directory directly inside `src/iosMain` and `src/main`.
+  assets: Listing<common.FilePath> = new {}
+
+  /// Name of the app icon set in [assets].
+  appIcon: String(!isEmpty) = "AppIcon"
+
+  /// Extra arguments passed to the linker.
+  linkArgs: Listing<String> = new {}
+
+  /// Signing of a release build. Absent, a release build is published without a distribution
+  /// signature; a simulator build is always signed ad hoc.
+  signing: IosSigning?
+}
+
+/// A Swift static library and its `.swiftmodule`, which Swift artifacts name in [IosTarget.links]:
+/// linked into its consumers, never embedded or signed.
+class SwiftLibrary extends IosTarget {
+  /// Module Swift imports; absent takes the artifact's name, which must then be a valid module name.
+  moduleName: String(matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))?
+}
+
+/// An iOS application.
+function app(): IosApp = new {}
+
+/// A static library built from Swift, which other Swift artifacts link.
+function swiftLibrary(): SwiftLibrary = new {}
+
+/// The products [names] of the Swift package at [address]; amend it with the version to use.
+function swiftPackage(address: String(!isEmpty), names: Listing<String(!isEmpty)>(!isEmpty)): SwiftPackage = new {
+  url = address
+  products = names
+}

@@ -1,22 +1,29 @@
-/// Describes types involved in structuring and running tests and test suites.
+/// Test reports, and containers a project's tests share.
+///
+/// ```
+/// import "elide:testing.pkl" as Testing
+///
+/// testing { reports { Testing.xmlReport() } }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.testing
 
-/// Abstract type specifying a test report.
+/// A test report in one format.
 abstract class TestReport {
-  /// Name for this report; typically the format name by default.
+  /// Name of the report; its format's unless set.
   name: String
 }
 
 /// Test report in JUnit-compatible XML format.
 class XmlTestReport extends TestReport {
+  /// Name of the report.
   name = "xml"
 }
 
-/// Configures a default XML test report.
+/// A test report in JUnit-compatible XML.
 function xmlReport() = new XmlTestReport { }
 
-/// DSL root type where test settings and configuration are mounted.
+/// Settings of the `testing` block.
 class Testing {
   /// Machine-readable test reports requested from each supported language runner.
   reports: Listing<TestReport> = new {}

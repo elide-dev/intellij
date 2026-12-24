@@ -17,6 +17,7 @@ import com.intellij.util.io.awaitExit
 import dev.elide.intellij.Constants
 import dev.elide.intellij.ElideCommandFailedException
 import dev.elide.intellij.InvalidElideHomeException
+import dev.elide.intellij.UnsupportedElideVersionException
 import dev.elide.intellij.project.model.ElideBuildTaskInfo
 import dev.elide.intellij.project.model.ElideClasspath
 import dev.elide.intellij.project.model.ElideClasspathUsage
@@ -222,34 +223,31 @@ suspend fun ElideCommandLine.install(
   recordInstalledClassifiers(classifiers)
 }
 
-/**
- * Read the project manifest with `elide project export`, falling back to `elide manifest` on a CLI that predates the
- * export command (before 1.6). The first attempt's standard error is held back, so a fallback leaves no usage error in
- * the sync log.
- */
+/** Read the project manifest with `elide project export`. */
 suspend fun ElideCommandLine.manifest(
   onOutput: ((line: String, stderr: Boolean) -> Unit)? = null,
-): ProjectModule {
-  val held = mutableListOf<String>()
-  var fallback = false
+): ProjectModule = readManifest("project", "export", onOutput = onOutput)
 
+/**
+ * Read what the effective Elide supports with `elide info --json`. Run in the project root, it reports the version the
+ * project pins. A CLI without `--json` (before 1.7) fails with a usage error, which is reported as unsupported.
+ */
+suspend fun ElideCommandLine.capabilities(
+  onOutput: ((line: String, stderr: Boolean) -> Unit)? = null,
+): ElideCapabilities {
+  val output = StringBuilder()
   try {
-    return readManifest("project", "export") { line, stderr ->
-      if (stderr) synchronized(held) { held.add(line) } else onOutput?.invoke(line, false)
+    invoke("info", "--json") { line, stderr ->
+      onOutput?.invoke(line, stderr)
+      if (!stderr) output.append(line)
     }
   } catch (cause: ElideCommandFailedException) {
-    if (!cause.isUnknownSubcommand) throw cause
-    fallback = true
-  } finally {
-    if (!fallback) synchronized(held) { held.forEach { onOutput?.invoke(it, true) } }
+    throw ElideFailures.classify(cause) ?: UnsupportedElideVersionException(null)
   }
-
-  return readManifest("manifest", onOutput = onOutput)
+  val capabilities = ElideCapabilities.decode(output.toString().trim()) ?: throw UnsupportedElideVersionException(null)
+  if (!capabilities.supported()) throw UnsupportedElideVersionException(capabilities.version)
+  return capabilities
 }
-
-/** Whether the CLI rejected a subcommand it does not have: a usage error (exit `2`) naming it unrecognized. */
-internal val ElideCommandFailedException.isUnknownSubcommand: Boolean
-  get() = exitCode == 2 && "unrecognized subcommand" in stderr
 
 private suspend fun ElideCommandLine.readManifest(
   vararg args: String,
@@ -263,6 +261,15 @@ private suspend fun ElideCommandLine.readManifest(
   }
 
   return ElideManifests.parse(output.toString().trim())
+}
+
+/** The JDK home `elide toolchain list --json` reports, or `null` when it reports none it can run. */
+suspend fun ElideCommandLine.toolchainJdk(): String? {
+  val output = StringBuilder()
+  invoke("toolchain", "list", "--json") { line, stderr -> if (!stderr) output.append(line) }
+  val jdk = (Json.parseToJsonElement(output.toString()) as? JsonObject)?.get("jdk") as? JsonObject ?: return null
+  if ((jdk["runnable"] as? JsonPrimitive)?.content != "true") return null
+  return (jdk["home"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 
 suspend fun ElideCommandLine.classpath(
@@ -280,10 +287,7 @@ suspend fun ElideCommandLine.classpath(
   return ElideClasspath(usage, absoluteClasspath(ElideCommandLine.parseClasspath(output.toString())))
 }
 
-/**
- * Ask a recent CLI for all usages in one project evaluation. Only an explicit rejection of `--json` falls back;
- * dependency and malformed-output failures must remain failures rather than being hidden by another invocation.
- */
+/** Ask the CLI for every usage in one project evaluation. */
 suspend fun ElideCommandLine.classpaths(
   queries: List<Pair<String, ElideClasspathUsage>>,
   onOutput: ((line: String, stderr: Boolean) -> Unit)? = null,
@@ -291,21 +295,10 @@ suspend fun ElideCommandLine.classpaths(
   if (queries.isEmpty()) return emptyMap()
   val unique = queries.distinct()
   val output = StringBuilder()
-  val diagnostics = mutableListOf<String>()
-  var fallback = false
-  try {
-    invoke(args = (listOf("classpath", "--json") + unique.map { (set, usage) ->
-      "$set:${usage.name.lowercase()}"
-    }).toTypedArray()) { line, stderr ->
-      if (stderr) diagnostics.add(line) else output.append(line)
-    }
-  } catch (cause: ElideCommandFailedException) {
-    if (cause.exitCode != 2 || "--json" !in cause.stderr ||
-      !(cause.stderr.contains("unexpected argument") || cause.stderr.contains("unrecognized option"))) throw cause
-    fallback = true
-    return unique.associateWith { (set, usage) -> classpath(set, usage, onOutput) }
-  } finally {
-    if (!fallback) diagnostics.forEach { onOutput?.invoke(it, true) }
+  invoke(args = (listOf("classpath", "--json") + unique.map { (set, usage) ->
+    "$set:${usage.name.lowercase()}"
+  }).toTypedArray()) { line, stderr ->
+    if (stderr) onOutput?.invoke(line, true) else output.append(line)
   }
   val json = Json.parseToJsonElement(output.toString()) as? JsonObject
     ?: error("Elide classpath --json returned no object")

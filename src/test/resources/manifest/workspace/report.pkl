@@ -1,6 +1,6 @@
 amends "elide:project.pkl"
-import "elide:Jvm.pkl" as Jvm
-import "elide:Sources.pkl" as Sources
+import "elide:jvm.pkl" as Jvm
+import "elide:sources.pkl" as Sources
 
 local model = project("model")
 
@@ -21,11 +21,7 @@ sources {
 }
 
 dependencies {
-  maven {
-    packages {
-      model
-    }
-  }
+  model
 }
 
 artifacts {

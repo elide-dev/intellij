@@ -3,6 +3,7 @@ package dev.elide.intellij.android
 import com.intellij.util.xmlb.annotations.Attribute
 import com.intellij.util.xmlb.annotations.XCollection
 import dev.elide.intellij.project.model.ElideBuildTaskInfo
+import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.project.model.unqualifiedTaskName
 import dev.elide.tooling.manifest.android.*
 import dev.elide.tooling.manifest.artifacts.Artifact
@@ -29,17 +30,18 @@ data class ElideAndroidInfo(
       if (settings == null) return null
       val listed = tasks.map { unqualifiedTaskName(it.name) }.toSet()
       return ElideAndroidInfo(settings.sdk, settings.compileSdk, settings.minSdk, settings.targetSdk, settings.buildTools,
-        (settings.device.avd ?: projectName ?: "elide-android").replace(Regex("[^a-zA-Z0-9_.-]"), "_"),
+        (settings.device.name ?: projectName ?: "elide-android").replace(Regex("[^a-zA-Z0-9_.-]"), "_"),
         settings.devices.keys.toList(), artifacts.mapNotNull { (key, value) ->
           val target = value as? AndroidTarget ?: return@mapNotNull null
           val kind = when (target) { is AndroidApk -> "apk"; is AndroidAab -> "aab"; is AndroidAar -> "aar"; is AndroidFeature -> "feature"; else -> return@mapNotNull null }
           val application = target as? AndroidApplication
-          val manifest = root.resolve(target.manifestFile).normalize()
+          val manifest = root.resolve(target.manifestFile).normalize().takeIf { Files.isRegularFile(it) }
+            ?: ElideOutputs.outputRoot(root, "android-manifest-$key").resolve("android/$key/AndroidManifest.xml")
           val facts = androidManifestFacts(manifest)
           val instrumentation = (target as? AndroidApk)?.instrumentation
-          val output = if (kind == "feature") root.resolve(".dev/android/$key/$key.zip") else root.resolve(".dev/artifacts").resolve(target.name ?: "$key.$kind")
+          val output = if (kind == "feature") ElideOutputs.outputRoot(root, "android-module-$key").resolve("android/$key/$key.zip") else root.resolve(".dev/artifacts").resolve(target.name ?: "$key.$kind")
           ElideAndroidArtifact(name = key, kind = kind, outputName = target.name, output = output.toString(),
-            manifestFile = manifest.toString(), applicationId = application?.applicationId ?: facts?.packageName,
+            manifestFile = manifest.toString(), applicationId = application?.applicationId ?: facts?.packageName ?: settings.namespace,
             runnable = kind == "apk" && "android-run-$key" in listed,
             debuggable = kind == "apk" && facts?.debuggable != false && "android-debug-$key" in listed,
             instrumented = kind == "apk" && (instrumentation != null || facts?.instrumentationRunner != null) && "android-test-$key" in listed,

@@ -1,5 +1,6 @@
 package dev.elide.intellij.android.compose
 
+import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.project.model.ElideProjectModel
 import java.io.File
 import java.nio.file.Files
@@ -12,13 +13,12 @@ internal object ComposeClasspath {
   private data class Library(val identity: String, val name: String, val version: String, val location: String, val root: String, val archive: Boolean)
   private fun library(entry: String): Library? {
     val normalized = Path.of(entry).toAbsolutePath().normalize().toString().replace('\\', '/')
-    val aarMarker = "/.dev/android/libraries/"
-    val aar = normalized.lastIndexOf(aarMarker)
-    if (aar >= 0 && normalized.endsWith("/classes.jar")) {
-      val parts = normalized.substring(aar + aarMarker.length).split('/')
+    val aar = ElideOutputs.physicalMarker(normalized, "android/libraries/")
+    if (aar != null && normalized.endsWith("/classes.jar")) {
+      val parts = normalized.substring(aar.last + 1).split('/')
       if (parts.size < 4) return null
       val name = "${parts.dropLast(3).joinToString(".")}:${parts[parts.size - 3]}"
-      return Library("aar:$name", name, parts[parts.size - 2], normalized.substringBeforeLast('/'), normalized.substring(0, aar), true)
+      return Library("aar:$name", name, parts[parts.size - 2], normalized.substringBeforeLast('/'), normalized.substring(0, aar.first), true)
     }
     val marker = "/.dev/dependencies/m2/"
     val repository = normalized.lastIndexOf(marker)

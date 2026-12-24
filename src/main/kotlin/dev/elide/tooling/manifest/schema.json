@@ -1,89 +1,99 @@
 {
-  "manifestVersion": 2,
-  "elideVersion": "1.6.3",
+  "schemaVersion": "1.7.0",
   "minPklVersion": "0.28.1",
-  "entrypoint": "/v2/project.pkl",
-  "source": "checkout",
+  "entrypoint": "/1.7.0/project.pkl",
   "modules": {
-    "Android.pkl": {
-      "bytes": 15044,
-      "sha256": "05bfd67a994dcc3a722d0588374c18e7f58d63cdef4d92547bd69e45757fadcd"
+    "android.pkl": {
+      "bytes": 38596,
+      "sha256": "ab9d2e7854581a237271e1697d6d3eb27d60d193a62f5849aaf2d5deafd5ab66"
     },
-    "Artifacts.pkl": {
-      "bytes": 1789,
-      "sha256": "7963aca1b840846d44de8dc1794a59e1b41f6bf2e8252b0f774de45292e8b525"
+    "artifacts.pkl": {
+      "bytes": 5929,
+      "sha256": "ef5515ab260378e66060927e82c5ff6b3be411889c3515c31a1522be3c1c99c4"
     },
-    "Base.pkl": {
-      "bytes": 1829,
-      "sha256": "55a5152ca5a8eab4984d43143b085f9767538a5f6a793039b32a9ce6f789b344"
+    "base.pkl": {
+      "bytes": 2310,
+      "sha256": "faa37b6f6665c6369fc3f4105a3948bf7a3d502715fc31b0fc7e1fc411da15b6"
     },
-    "Container.pkl": {
-      "bytes": 1644,
-      "sha256": "696d3dc4b36c74209a927838b387ce5666a8dab94c168d0cb90c668f1922bdb5"
+    "container.pkl": {
+      "bytes": 2277,
+      "sha256": "0b4e39a1d745769c8e101244535b83aaa6c37c2dc06a9899c0cabcb04f1e9cc0"
     },
-    "Coverage.pkl": {
-      "bytes": 2580,
-      "sha256": "c48721f268c759f014f2acf18a5f7a3b4b2ebe140013084f2f2787dc6c110180"
+    "coverage.pkl": {
+      "bytes": 4571,
+      "sha256": "1300b0e4542ca045cd850f186ce53d1f940b66f6e100598d9185229bd7c973d2"
     },
-    "Dev.pkl": {
-      "bytes": 1633,
-      "sha256": "6963a482f47b013a066780f97d77074f67e3e3562f721f6a0c994f075d1f7a4e"
+    "dependencies.pkl": {
+      "bytes": 23549,
+      "sha256": "1594f7fbeef5fc7edaafc8fb6f78d150494208197c8e43c018160aeccb7abc88"
     },
-    "Engine.pkl": {
-      "bytes": 1259,
-      "sha256": "721d07d5fbb7bd5eafa3da8dfcac0103f438585c2867a5016c4c2c3d3c4205c7"
+    "dev.pkl": {
+      "bytes": 2767,
+      "sha256": "88b5ecf30a1b038567c32c0862115e42ab17e5eaa53be23e21c2c80eea93a8fb"
     },
-    "Extensions.pkl": {
-      "bytes": 1332,
-      "sha256": "472d2ce0e81e055e63f468f9bfb4c15fbdbcff5fe6585f17ae5fdbca06109ef2"
+    "engine.pkl": {
+      "bytes": 1397,
+      "sha256": "8bd4604f5a2767555247f37069cd8c8f8e9710327995a2c7cd18a4ce1ce1fd15"
     },
-    "Java.pkl": {
-      "bytes": 1338,
-      "sha256": "e5ad36e4d9602925046e0ebd7af70be6be84d865bb1cf1e8e1b71626577d71a1"
+    "extensions.pkl": {
+      "bytes": 1646,
+      "sha256": "c2d967dc9b6032da9e19310fb168262393ceb1fe6edb791d579cff4cffda9845"
     },
-    "JavaScript.pkl": {
-      "bytes": 583,
-      "sha256": "fd663436b3b606f973288591cc34a26edb95ae483b3ee9a32ca5022d6e6adf03"
+    "flags.pkl": {
+      "bytes": 1313,
+      "sha256": "c6f8b17ce8259edc7ed5ae801e53ac6bb3a9e3be1dd5ff7e1af2dbe6a31852a7"
     },
-    "Jvm.pkl": {
-      "bytes": 18463,
-      "sha256": "beb91b17c9a45ec4c1199bdd63436cb924cb90a8b9ec57bc5ec09efcb1de128c"
+    "ios.pkl": {
+      "bytes": 8618,
+      "sha256": "6fba96db93756c5f322dfe8ccdfb5d7d3082b88d2e63ec28041e392ca19825dc"
     },
-    "Kotlin.pkl": {
-      "bytes": 5778,
-      "sha256": "16b0314dc68e100a6e12f94542614899cd17aff3bb18a267dca02920485ca7ec"
+    "java.pkl": {
+      "bytes": 3334,
+      "sha256": "ae9c9092c199167ddbf1a9986a105573554e4db4a15a46c1eabd719929b01981"
     },
-    "NativeImage.pkl": {
-      "bytes": 5680,
-      "sha256": "ae41882839e393355f11a06a1702f7333454ec071cc8548ce68a85bbabab04b0"
+    "javascript.pkl": {
+      "bytes": 766,
+      "sha256": "602672c81b3469454fdbe3470b1e27fab7d6bf59c97eb6f7c3fba58f47977637"
     },
-    "OpenTelemetry.pkl": {
-      "bytes": 7479,
-      "sha256": "2024fc1d6f9ab07dd4cba31e3b96f390c6fdf0a748b609f9175aba8846baea2a"
+    "jvm.pkl": {
+      "bytes": 25945,
+      "sha256": "d6dce3a1fccfc762f43ba3696edf620f0b3cc99e05d0b91f4383da3be49acaca"
+    },
+    "kotlin.pkl": {
+      "bytes": 10022,
+      "sha256": "b69e67b5b904d0d3a3acacd903d934025f1b33889e2dbe94bb5ef240a34b5da0"
+    },
+    "nativeimage.pkl": {
+      "bytes": 6913,
+      "sha256": "457bb613de886b4dffefd46d113ecbc031cf9850aae21251eb62e9b61c056e87"
+    },
+    "opentelemetry.pkl": {
+      "bytes": 7979,
+      "sha256": "a29f4259989deea1b7d951374717ea9d767dd42397ccf27296603454d1687972"
     },
     "project.pkl": {
-      "bytes": 27027,
-      "sha256": "2ddfd649cf874a20c2a4492411c972beff218fc10451164028dafb9852b633aa"
+      "bytes": 31357,
+      "sha256": "25ec9bb6120c8869c5fa13df1f6f430caa4cf85166a0062ebe45da8c81bc818a"
     },
-    "Publishing.pkl": {
-      "bytes": 4973,
-      "sha256": "f44082fe02abafb6b6c89835c2113e2ccc45ad625a1ae51828ba81cd0ecda29e"
+    "publishing.pkl": {
+      "bytes": 6416,
+      "sha256": "22009c0f6dea24cfe903b2e9ecbfd8a34c4fc1a39b0069da3c088d14a8a7338c"
     },
-    "Sources.pkl": {
-      "bytes": 3202,
-      "sha256": "24bf734cd537e7ec0e45772b46ca31d942dcd95bf449d02e284e1752611481f2"
+    "sources.pkl": {
+      "bytes": 5531,
+      "sha256": "8513373f8d03a3235c0d14fd20db90b9abd597147d6d49c4867ad56f037b05e8"
     },
-    "Testing.pkl": {
-      "bytes": 2583,
-      "sha256": "6b1625e6dd08bcbd6af22a8d236e73329c736a10511ea4c4a83b5a3c9bf08fff"
+    "testing.pkl": {
+      "bytes": 2645,
+      "sha256": "8c051d6fa4e6811eab41727c847f18e41a57b6d0d2aced19a0c58d729b35a885"
     },
-    "Toolchain.pkl": {
-      "bytes": 1023,
-      "sha256": "2267a29244f85c2259232c3764c72725d6890249057adf1263c3843de146acf6"
+    "toolchain.pkl": {
+      "bytes": 8561,
+      "sha256": "22495e5aa6d77a167b62dd1a5e3095b30b2f5fa990f2ba0cf211a8603b25ef35"
     },
-    "Web.pkl": {
-      "bytes": 2303,
-      "sha256": "06fe6b4f42af39b216970827e59da43b9ed21e8247622fa6968adee66019ea36"
+    "web.pkl": {
+      "bytes": 6427,
+      "sha256": "62ec82ae5434fd343a6c481b55064f73fe8ec58847229ec09a47056d52c2b165"
     }
   }
 }

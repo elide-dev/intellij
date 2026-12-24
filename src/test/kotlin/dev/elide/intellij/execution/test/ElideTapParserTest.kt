@@ -81,6 +81,7 @@ class ElideTapParserTest {
     assertEquals("fails hard", result.label)
     assertEquals(ElideTestOutcome.FAILED, result.outcome)
     assertEquals("expected: <1> but was: <2>", result.message)
+    assertEquals("ERR_ASSERTION", result.severity)
     assertEquals(
       listOf(
         "\tAssertionError: expected: <1> but was: <2>",

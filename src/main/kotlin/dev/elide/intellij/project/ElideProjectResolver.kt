@@ -29,6 +29,12 @@ import dev.elide.intellij.InvalidElideHomeException
 import dev.elide.intellij.MissingManifestException
 import dev.elide.intellij.WorkspaceMemberIsRootException
 import dev.elide.intellij.cli.ElideCommandLine
+import dev.elide.intellij.cli.ElideFailures
+import dev.elide.intellij.cli.capabilities
+import dev.elide.intellij.cli.toolchainJdk
+import dev.elide.intellij.ElideCommandFailedException
+import dev.elide.intellij.ElidePluginException
+import dev.elide.intellij.project.model.ElideCapabilitiesData
 import dev.elide.intellij.cli.buildTasks
 import dev.elide.intellij.cli.classpath
 import dev.elide.intellij.cli.classpaths
@@ -46,6 +52,9 @@ import dev.elide.intellij.service.ElideDistributionResolver
 import dev.elide.intellij.settings.ElideExecutionSettings
 import dev.elide.intellij.ui.ElideNotifications
 import dev.elide.project.manifest.effectiveType
+import dev.elide.project.manifest.hasAnnotationProcessors
+import dev.elide.project.manifest.platform
+import dev.elide.tooling.manifest.sources.SourceSetPlatform
 import dev.elide.project.manifest.workspaceMembers
 import dev.elide.tooling.manifest.project.ProjectModule
 import dev.elide.tooling.manifest.android.AndroidTarget
@@ -117,6 +126,9 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
       val flags = settings?.buildFlags.orEmpty()
       val cli = ElideCommandLine.at(elideHome, projectRoot, flags)
 
+      // the effective Elide (the project may pin one) must be 1.7.0 or newer
+      val capabilities = cli.capabilities { out, err -> if (err) listener.onTaskOutput(id, out, ProcessOutputType.STDERR) }
+
       // call the CLI to inspect the project manifest
       listener.onStep(id, progressMessage("resolve.steps.inspect"))
       val manifest = cli.manifest { out, err -> if (err) listener.onTaskOutput(id, out, ProcessOutputType.STDERR) }
@@ -159,10 +171,29 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
 
       // build the project model from the manifests and classpaths
       listener.onStep(id, progressMessage("resolve.steps.buildModel"))
-      ElideProjectModel.buildModel(workspace, buildTasks, settings?.jdkHome.orEmpty())
+      val toolchainJdks = workspace.projects.mapNotNull { project ->
+        try {
+          ElideCommandLine.at(elideHome, project.root, flags).toolchainJdk()?.let { project.name to it }
+        } catch (cause: CancellationException) {
+          throw cause
+        } catch (cause: Exception) {
+          LOG.debug("Elide reported no toolchain JDK for '${project.root}'", cause)
+          null
+        }
+      }.toMap()
+      ElideProjectModel.buildModel(
+        workspace, buildTasks, settings?.jdkHome.orEmpty(), ElideCapabilitiesData.of(capabilities), toolchainJdks,
+      )
     } catch (cause: InvalidElideHomeException) {
       // the platform reports the failure itself (see AbstractExternalSystemTask); only the notification is ours
       ElideNotifications.notifyInvalidElideHome(id.findProject())
+      throw cause
+    } catch (cause: ElideCommandFailedException) {
+      val classified = ElideFailures.classify(cause) ?: throw cause
+      ElideNotifications.notifyEnvironment(id.findProject(), projectPath, classified)
+      throw classified
+    } catch (cause: ElidePluginException) {
+      ElideNotifications.notifyEnvironment(id.findProject(), projectPath, cause)
       throw cause
     } finally {
       runningSyncs.remove(id)
@@ -253,6 +284,7 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
       val cli: ElideCommandLine,
       val sets: List<String>,
       val provided: Map<Pair<String, ElideClasspathUsage>, ElideClasspath>?,
+      val unpacked: Boolean,
     )
     val pending = mutableListOf<Pending>()
     val libraries = mutableListOf<String>()
@@ -261,9 +293,10 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
 
     for (project in projects) {
       val cli = ElideCommandLine.at(elideHome, project.root, flags)
-      val sets = project.manifest.sources.filter { (name, set) -> set.effectiveType(name) != SourceSetType.Other }.keys.toList()
+      val sets = project.manifest.sources.filter { (name, set) -> set.effectiveType(name) != SourceSetType.Other && project.manifest.platform(name) == SourceSetPlatform.Jvm }.keys.toList()
       val android = project.manifest.android != null
       val targets = project.manifest.artifacts.filterValues { it is AndroidTarget }.keys
+      fun scoped(target: String): String = if (projects.size > 1) "${project.name}:$target" else target
       val missingR = if (android) androidResourceArtifactsToPrepare(project.root, targets) else emptyList()
       val compileQueries = sets.map { it to ElideClasspathUsage.COMPILE }
       val providedQueries = if (android) sets.map { it to ElideClasspathUsage.PROVIDED } else emptyList()
@@ -279,16 +312,16 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
         cli.classpaths(compileQueries, output)
       }
       val compile = sets.associateWith { answers.getValue(it to ElideClasspathUsage.COMPILE) }
-      fun scoped(target: String): String = if (projects.size > 1) "${project.name}:$target" else target
-      if (compile.values.any { cp ->
-          cp.entries.any { ElideProjectModel.explodedLibraryCoordinate(it) != null && !project.root.resolve(it).exists() }
-        }) libraries += scoped("android-libraries")
+      val unpacked = compile.values.any { cp ->
+        cp.entries.any { ElideProjectModel.explodedLibraryCoordinate(it) != null && !project.root.resolve(it).exists() }
+      }
+      if (unpacked) libraries += scoped("android-libraries")
       val reusable = early.isNotEmpty() && !providedFailed
       val unrecorded = if (reusable) androidResourceArtifactsToPrepare(
         project.root, targets, providedQueries.flatMap { answers[it]?.entries.orEmpty() },
       ) else emptyList()
       resources += (missingR + unrecorded).distinct().map { scoped("android-r-$it") }
-      if (project.manifest.dependencies.maven.processors.isNotEmpty() || project.manifest.android?.hilt == true) {
+      if (project.manifest.hasAnnotationProcessors || project.manifest.android?.hilt == true) {
         val wanted = sets.map { "compile-java-$it" }.toSet()
         val advertised = if (buildTasks.isNotEmpty()) buildTasks else try {
           workspaceCli.buildTasks(output)
@@ -306,13 +339,24 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
       pending += Pending(
         project.copy(classpaths = compile), cli, sets,
         answers.takeIf { reusable && unrecorded.isEmpty() },
+        unpacked,
       )
     }
 
     prepare(libraries, "Unpacking Android libraries")
     prepare(resources, "Generating Android resource identifiers")
     prepare(processors.toList(), "Generating annotation processor sources")
-    return pending.map { (project, cli, sets, reused) ->
+    return pending.map { (built, cli, sets, reused, unpacked) ->
+      // The answers read before the unpack name exploded AARs that the build has since moved into a tree.
+      val project = if (!unpacked) built else try {
+        val answers = cli.classpaths(sets.map { it to ElideClasspathUsage.COMPILE }, output)
+        built.copy(classpaths = sets.associateWith { answers.getValue(it to ElideClasspathUsage.COMPILE) })
+      } catch (cause: CancellationException) {
+        throw cause
+      } catch (cause: Exception) {
+        warning("Could not re-read classpaths of ${built.name} after unpacking Android libraries", cause)
+        built
+      }
       if (project.manifest.android == null) return@map project
       val queries = sets.map { it to ElideClasspathUsage.PROVIDED }
       val batch = reused ?: try {

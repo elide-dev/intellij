@@ -1,0 +1,253 @@
+/// Kotlin compiler settings, toolchains, and the Kotlin/Native products of an iOS project.
+///
+/// ```
+/// import "elide:kotlin.pkl" as Kotlin
+///
+/// kotlin {
+///   toolchain = Kotlin.managedToolchain("2.3.0")
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.kotlin
+
+import "artifacts.pkl" as artifacts
+import "base.pkl" as common
+import "dependencies.pkl" as deps
+import "jvm.pkl" as jvm
+import "sources.pkl" as sources
+
+/// A Kotlin version as `major.minor`, or `auto` for the selected compiler's default.
+/// @schema prefix=V
+typealias KotlinLanguageTargets = "latest" | "stable" | "auto" | "1.9" | "2.0" | "2.1" | "2.2" | "2.3" | "2.4" | "2.5" | String
+
+/// Kotlin version whose language features sources may use.
+typealias KotlinLanguageLevel = KotlinLanguageTargets
+
+/// Kotlin version whose standard library declarations sources may use.
+typealias KotlinApiLevel = KotlinLanguageTargets
+
+/// What happens when Kotlin and Java code target different Java releases.
+typealias JvmTargetValidationMode = "WARNING" | "ERROR" | "IGNORE"
+
+/// Kotlin compiler options that do not depend on the platform.
+abstract class KotlinCompilerOptions {
+  /// Annotations to opt in to, such as `kotlin.time.ExperimentalTime`.
+  optIn: Listing<String> = new {}
+
+  /// Whether to enable the compiler's progressive mode.
+  progressiveMode: Boolean = false
+
+  /// Whether to enable extra K2 warnings and checks.
+  extraWarnings: Boolean = false
+
+  /// Report an error if there are any warnings.
+  allWarningsAsErrors: Boolean = false
+
+  /// Report no warnings.
+  suppressWarnings: Boolean = false
+
+  /// Enable verbose logging output.
+  verbose: Boolean = false
+
+  /// Extra arguments passed to the Kotlin compiler.
+  freeCompilerArgs: Listing<String> = new {}
+
+  /// Explicitly set an API version for Kotlin Compiler invocations; this should typically be left at the default, which
+  /// allows Elide to align API version options.
+  apiVersion: KotlinApiLevel = "auto"
+
+  /// Explicitly set a language version for Kotlin Compiler invocations; this should typically be left at the default,
+  /// which allows Elide to align language version options.
+  languageVersion: KotlinLanguageLevel = "auto"
+
+  /// Include Kotlin runtime classes within the output artifact. Leave it off in a project: a
+  /// `Jvm.JvmApplication` or `Jvm.ShadowJar` packages the runtime.
+  includeRuntime: Boolean = false
+
+  /// Don't automatically include the Kotlin Standard Library on the classpath.
+  noStdlib: Boolean = false
+}
+
+/// Settings of `kotlin.compilerOptions`.
+class KotlinCompilerJvmOptions extends KotlinCompilerOptions {
+  /// Generate metadata for reflection on method parameters. Project builds do not apply it.
+  javaParameters: Boolean = false
+
+  /// Explicitly set a JVM target; typically this should be left at the default, which allows Elide to align JVM target
+  /// options with Java, as applicable.
+  jvmTarget: jvm.JvmTarget = "auto"
+
+  /// Don't automatically include the Java runtime on the classpath. Project builds do not apply it.
+  noJdk: Boolean = false
+
+  /// Validation of JVM target compatibility between Kotlin and Java. Project builds do not apply it.
+  jvmTargetValidationMode: JvmTargetValidationMode = "ERROR"
+
+  /// Recompile only the Kotlin sources a change affects.
+  incremental: Boolean = true
+}
+
+/// Settings of `kotlin.features`: compiler plugins and libraries Elide adds to Kotlin projects.
+class KotlinFeatureOptions {
+  /// Whether to enable Kotlin's test support features.
+  testing: Boolean = true
+
+  /// Whether to enable KotlinX dependencies automatically on the classpath.
+  kotlinx: Boolean = true
+
+  /// Whether to enable the default suite of built-in plugins for the Kotlin compiler.
+  defaultPlugins: Boolean = true
+
+  /// Enable or disable KotlinX serialization support.
+  serialization: Boolean = kotlinx && defaultPlugins
+
+  /// Enable or disable KotlinX Coroutines support.
+  coroutines: Boolean = kotlinx
+
+  /// Enable or disable the KotlinX AtomicFU compiler plugin.
+  atomicfu: Boolean = kotlinx && defaultPlugins
+
+  /// Enable or disable the Power Assert compiler plugin.
+  powerAssert: Boolean = defaultPlugins
+
+  /// Enable or disable the Metro dependency-injection compiler plugin.
+  metro: Boolean = defaultPlugins
+
+  /// Enable or disable the Jetpack Compose compiler plugin. Off even under `defaultPlugins`: the
+  /// Compose compiler aborts any module that lacks the Compose runtime on its classpath, whether or
+  /// not the sources use `@Composable`, and Elide does not ship that runtime.
+  compose: Boolean = false
+
+  /// Enable or disable the Parcelize compiler plugin, which generates `Parcelable` implementations for
+  /// Android classes annotated with `@Parcelize`. On by default in Android projects only; off
+  /// elsewhere, even under `defaultPlugins`.
+  parcelize: Boolean = false
+
+  /// Whether to enable Kotlin's reflection features.
+  reflection: Boolean = true
+}
+
+/// The Kotlin compiler a build runs: Elide's own (`embedded`), a version Elide downloads or a local one.
+typealias KotlinToolchain = "embedded" | ManagedKotlinToolchain | CustomKotlinToolchain
+
+/// A Kotlin release Elide downloads when a build needs it; build one with [managedToolchain].
+class ManagedKotlinToolchain {
+  /// Kotlin release, such as `2.3.0`.
+  version: String
+}
+
+/// A Kotlin distribution already on this machine; build one with [customToolchain].
+class CustomKotlinToolchain {
+  /// Directory of the distribution, the one holding `bin` and `lib`.
+  path: String
+}
+
+/// Options of one compiler plugin, by key.
+typealias KotlinPluginOptions = Mapping<String, String>
+
+/// Id of a compiler plugin, as `-P plugin:<id>:<key>=<value>` names it.
+typealias KotlinPluginId = String
+
+/// A module name Swift imports: a letter or `_`, then letters, digits and `_`.
+typealias NativeModuleName = String(matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
+
+/// Fields shared by the artifacts Kotlin/Native compiles for iOS.
+abstract class NativeTarget extends artifacts.Artifact {
+  /// Source sets whose Kotlin is compiled into the artifact; empty takes every non-test iOS source set.
+  sources: Listing<sources.SourceSetName> = new {}
+}
+
+/// A Kotlin/Native library (`.klib`) Kotlin/Native compilations of sibling projects link, and
+/// frameworks export.
+class Klib extends NativeTarget {
+  /// File name of the published library without `.klib`; absent takes the artifact's name.
+  name: common.FileName?
+}
+
+/// A dynamic framework Swift imports as [moduleName]. It carries the Kotlin runtime: an app links
+/// one.
+class Framework extends NativeTarget {
+  /// Module Swift imports and name of the `.framework`; absent takes the artifact's name, which
+  /// must then be a valid module name.
+  moduleName: NativeModuleName?
+
+  /// `CFBundleIdentifier` of the framework; absent takes [moduleName]. Never derived from an app.
+  bundleId: String(matches(Regex(#"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*"#)))?
+
+  /// Libraries whose public declarations the framework exposes to Swift, beside its own [sources].
+  /// What those libraries depend on is linked, not exposed. When this is non-empty and [sources]
+  /// is empty, the framework compiles no sources of its own.
+  exports: Listing<artifacts.ArtifactInput> = new {}
+}
+
+/// A Kotlin/Native program an `Ios.IosApp` bundles through `executable`.
+class NativeExecutable extends NativeTarget {
+  /// Function the program starts in; `main` is the top-level `main`.
+  entryPoint: String(!isEmpty) = "main"
+
+  /// Extra arguments passed to the linker.
+  linkArgs: Listing<String> = new {}
+}
+
+/// Local Kotlin/Native libraries indexed by `ios_arm64` and/or `ios_simulator_arm64`.
+/// Intrinsically native-only; may be project- or source-set-owned, with no use.
+class NativeLibrary extends deps.NativeLibraryRequest {}
+
+/// Compose Multiplatform settings.
+class KotlinComposeSettings {
+  /// Package of the generated `Res` class; absent derives it from `ios.bundleId`, else
+  /// the Android namespace, else the project's name, followed by `.generated.resources`.
+  resourcesPackage: String(!isEmpty)?
+}
+
+/// Settings of the `kotlin` block.
+class KotlinSettings {
+  /// Kotlin API version of every compilation; [KotlinCompilerOptions.apiVersion] comes first when set.
+  apiLevel: KotlinApiLevel = "auto"
+
+  /// Kotlin language version of every compilation; [KotlinCompilerOptions.languageVersion] comes first when
+  /// set.
+  languageLevel: KotlinLanguageLevel = "auto"
+
+  /// Options passed to the Kotlin compiler.
+  compilerOptions: KotlinCompilerJvmOptions = new {}
+
+  /// Compiler plugins and libraries Elide adds.
+  features: KotlinFeatureOptions = new {}
+
+  /// Kotlin compiler the build runs.
+  toolchain: KotlinToolchain = "embedded"
+
+  /// Options of compiler plugins, by plugin id.
+  plugins: Mapping<KotlinPluginId, KotlinPluginOptions> = new {}
+
+  /// Run Maven annotation processors on Kotlin stubs with kapt. Disable when the declared processors
+  /// apply only to Java sources; javac still runs them. Requires a toolchain with kapt when enabled.
+  annotationProcessing: Boolean = true
+
+  /// Compose Multiplatform settings.
+  compose: KotlinComposeSettings = new {}
+}
+
+/// A Kotlin/Native library (`.klib`) for sibling projects to link.
+function klib(): Klib = new {}
+
+/// An Apple framework built from Kotlin.
+function framework(): Framework = new {}
+
+/// A Kotlin/Native program an iOS application bundles.
+function nativeExecutable(): NativeExecutable = new {}
+
+/// The local Kotlin/Native library at [paths], by target.
+function nativeLibrary(
+  paths: Mapping<
+    String(this == "ios_arm64" || this == "ios_simulator_arm64"),
+    String(startsWith("file:"), length > 5, endsWith(".klib"))
+  >(!isEmpty)
+): NativeLibrary = new { files = paths }
+
+/// The Kotlin toolchain [release], which Elide downloads.
+function managedToolchain(release: String): ManagedKotlinToolchain = new { version = release }
+
+/// The Kotlin toolchain installed at [home].
+function customToolchain(home: String): CustomKotlinToolchain = new { path = home }

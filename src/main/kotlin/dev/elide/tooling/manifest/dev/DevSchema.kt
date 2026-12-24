@@ -3,7 +3,6 @@
 package dev.elide.tooling.manifest.dev
 
 import kotlin.Boolean
-import kotlin.Long
 import kotlin.String
 import kotlin.Suppress
 import kotlin.collections.List
@@ -22,45 +21,45 @@ import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
 /**
- * Project source configuration.
+ * Where a project's source is hosted.
  */
 @Serializable
 @SerialName("elide.dev.ProjectSourceSpec")
 public data class ProjectSourceSpec(
   /**
-   * Platform which holds this project's source.
+   * Platform the repository is hosted on.
    */
   public val platform: SourcePlatform? = null,
   /**
-   * Project name or path.
+   * Repository on that platform, such as `example/app`.
    */
   public val project: String? = null,
   /**
-   * Subpath for this project, as applicable.
+   * Directory of the project within the repository, when it is not the root.
    */
   public val subpath: String? = null,
 )
 
 /**
- * Declaration for an MCP resource.
+ * A file `elide mcp` serves as a resource.
  */
 @Serializable
 @SerialName("elide.dev.McpResource")
 public data class McpResource(
   /**
-   * Path to the file.
+   * Path of the file, relative to the project root.
    */
   public val path: String,
   /**
-   * Resource name
+   * Name clients list the resource under.
    */
   public val name: String = "",
   /**
-   * Resource description
+   * What the resource holds, for the clients that list it.
    */
   public val description: String = "",
   /**
-   * Mime type to explicitly set; one is detected if not provided.
+   * MIME type of the file; absent detects one.
    */
   public val mimeType: String? = null,
 )
@@ -72,57 +71,51 @@ public data class McpResource(
 @SerialName("elide.dev.McpSettings")
 public data class McpSettings(
   /**
-   * Additional MCP resources to be used by the project.
+   * Files served as resources, beside those Elide serves.
    */
   public val resources: List<McpResource> = emptyList(),
   /**
-   * Whether to register Elide as an MCP tool.
+   * Whether to register tools that run Elide as a subprocess. `false` removes `elide`, `telemetry/run`,
+   * `docs/install`, `bundle/run`, `check/run`, `format/run`, `deps/install`, `test/inspect-rerun`, `profile/run` and
+   * `profile/read`, with the `elide://captures` and `elide://profiles/{captureId}` resource templates. `test/run` then
+   * requires build `targets`, and `run/file` rejects `sandbox`.
    */
   public val registerElide: Boolean = true,
   /**
-   * Whether to register project advice with MCP.
+   * MCP tools to leave out of `elide mcp`: exact names (`format/run`) or a namespace prefix (android/\*). A disabled
+   * tool is absent from `tools/list` and cannot be called.
+   */
+  public val disabledTools: List<String> = emptyList(),
+  /**
+   * Whether to serve the output of `elide project advice` as a resource.
    */
   public val advice: Boolean = true,
 )
 
 /**
- * Development server settings for the project.
- */
-@Serializable
-@SerialName("elide.dev.DevServerSettings")
-public data class DevServerSettings(
-  /**
-   * Host to listen on.
-   */
-  public val host: String = "0.0.0.0",
-  /**
-   * Port to listen on.
-   */
-  public val port: Long = 8_080L,
-)
-
-/**
- * Development settings for the project.
+ * Settings of the `dev` block.
  */
 @Serializable
 @SerialName("elide.dev.DevSettings")
 public data class DevSettings(
   /**
-   * Source info for the project.
+   * Where the project's source is hosted.
    */
   public val source: ProjectSourceSpec? = null,
   /**
-   * Settings which apply to Model Context Protocol (MCP) servers.
+   * Settings of the MCP server `elide mcp` runs for this project.
    */
   public val mcp: McpSettings? = null,
   /**
-   * Development server settings for the project.
+   * Whether builds, tests and `elide install` keep the editor types in `.dev/types/` (Elide's TypeScript
+   * declarations and Python stubs, and the project's flag types) current; on by default. `elide types sync` and
+   * `elide flags types` write them regardless.
    */
-  public val server: DevServerSettings? = null,
+  public val types: Boolean? = null,
 )
 
 /**
- * Source platform where the project is hosted.
+ * Platform a project's source is hosted on, by name.
  */
 @Serializable
 @SerialName("elide.dev.SourcePlatform")

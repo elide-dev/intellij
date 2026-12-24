@@ -147,6 +147,8 @@ dependencies {
     // the CIDR debugger API a Native Image session runs on; resolved from the marketplace, not part of the IDE
     // distribution, and depended on optionally so the plugin still loads without it
     plugin(id = "com.intellij.nativeDebug", version = libs.versions.native.debug.plugin.get())
+    // optional at runtime: the DAP client guest debugging runs on
+    plugin(id = "com.redhat.devtools.lsp4ij", version = libs.versions.lsp4ij.get())
     testFramework(TestFrameworkType.Platform)
     testFramework(TestFrameworkType.JUnit5)
   }

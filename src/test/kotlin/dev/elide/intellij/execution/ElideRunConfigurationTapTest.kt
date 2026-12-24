@@ -30,12 +30,21 @@ class ElideRunConfigurationTapTest {
     // the flag belongs to `test`, and a path narrowing the run is a bare token: the flag must precede neither the
     // command nor the `--` separator
     assertEquals(
-      listOf("test", "--reporter=tap", "src/api", "--", "--verbose"),
+      listOf("test", "--reporter=tap", "--report=html,junit,json", "src/api", "--", "--verbose"),
       ElideRunConfiguration.tapCommandLine(listOf("test", "src/api", "--", "--verbose")),
     )
     assertEquals(
-      listOf("-p", "./app", "test", "--reporter=tap", "-t", "MyTest"),
+      listOf("-p", "./app", "test", "--reporter=tap", "--report=html,junit,json", "-t", "MyTest"),
       ElideRunConfiguration.tapCommandLine(listOf("-p", "./app", "test", "-t", "MyTest")),
+    )
+    // reports the user chose are left alone
+    assertEquals(
+      listOf("test", "--reporter=tap", "--no-report"),
+      ElideRunConfiguration.tapCommandLine(listOf("test", "--no-report")),
+    )
+    assertEquals(
+      listOf("test", "--reporter=tap", "--report=junit"),
+      ElideRunConfiguration.tapCommandLine(listOf("test", "--report=junit")),
     )
   }
 
@@ -76,7 +85,7 @@ class ElideRunConfigurationTapTest {
     assertFalse(ElideRunConfiguration.emitsTap(listOf("test", "--", "--reporter=tap")))
     // and the run is still one the IDE takes over, with the flag inserted where the CLI reads it
     assertEquals(
-      listOf("test", "--reporter=tap", "--", "--reporter=junit"),
+      listOf("test", "--reporter=tap", "--report=html,junit,json", "--", "--reporter=junit"),
       ElideRunConfiguration.tapCommandLine(listOf("test", "--", "--reporter=junit")),
     )
   }
@@ -85,7 +94,7 @@ class ElideRunConfigurationTapTest {
     // `-t` consumes the following token, so this run filters by a pattern and reports through the console
     assertFalse(ElideRunConfiguration.emitsTap(listOf("test", "-t", "--reporter=tap")))
     assertEquals(
-      listOf("test", "--reporter=tap", "-t", "--reporter=tap"),
+      listOf("test", "--reporter=tap", "--report=html,junit,json", "-t", "--reporter=tap"),
       ElideRunConfiguration.tapCommandLine(listOf("test", "-t", "--reporter=tap")),
     )
   }

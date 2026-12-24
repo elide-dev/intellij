@@ -1,0 +1,201 @@
+/// Native executables, shared libraries and WebAssembly images built from JVM code.
+///
+/// ```
+/// import "elide:nativeimage.pkl" as NativeImage
+///
+/// artifacts {
+///   ["app"] = (NativeImage.nativeImage()) { entrypoint = "com.example.Main" }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.nativeImage
+
+import "artifacts.pkl" as _artifacts
+import "base.pkl" as _common
+import "jvm.pkl" as _jvm
+
+/// A `native-image` flag, such as `-H:+ReportExceptionStackTraces`.
+typealias NativeImageFlag = String
+
+/// Optimization level: `b` builds fastest, `s` favors size, `0` to `4` optimize progressively more and `auto`
+/// is `2`.
+/// @schema prefix=O
+typealias OptimizationLevel = "auto" | "b" | "s" | "0" | "1" | "2" | "3" | "4"
+
+/// What a native image is: an executable (`binary`) or a shared library (`library`).
+typealias ImageType = "binary" | "library"
+
+/// Which compiler builds an image: Elide's own (`embedded`), or the `native-image` of `GRAALVM_HOME` or
+/// `JAVA_HOME` (`external`).
+typealias NativeImageDriverMode = "embedded" | "external"
+
+/// Which classes must link completely while the image builds.
+class NativeImageLinkAtBuildTime {
+  /// Whether every class links at build time. Applies when [packages] is empty.
+  enabled: Boolean = true
+
+  /// Packages to link at build time, and no others.
+  packages: Listing<String> = new {}
+}
+
+/// When a class is initialized: while the image builds, or when the program runs.
+typealias ClassInitialization = "buildtime" | "runtime"
+
+/// Which classes are initialized while the image builds.
+class NativeImageClassInit {
+  /// When a class named by neither [buildtime] nor [runtime] is initialized.
+  default: ClassInitialization = "buildtime"
+
+  /// Classes or packages to initialize at build time.
+  buildtime: Listing<String> = new {}
+
+  /// Classes or packages to initialize at run time.
+  runtime: Listing<String> = new {}
+}
+
+/// Profile-guided optimization (PGO) of an image.
+class ProfileGuidedOptimization {
+  /// Whether to record and apply profiles; [instrument] and [profiles] say which.
+  enabled: Boolean = true
+
+  /// Not supported; setting it prints a warning.
+  autoprofile: Boolean = false
+
+  /// Whether to build an instrumented image that records a profile when it runs.
+  instrument: Boolean = false
+
+  /// Whether an instrumented image records by sampling.
+  sampling: Boolean = false
+
+  /// Profiles to apply. Ignored when [instrument] is set.
+  profiles: Listing<_common.FileName> = new {}
+}
+
+/// Dependencies left off the paths an image is built from.
+class NativeImageExclusions {
+  /// Packages left off the class path and the module path.
+  all: Listing<_jvm.MavenPackageDependency> = new {
+    "org.graalvm.compiler:compiler"
+    "org.graalvm.espresso:espresso-svm"
+    "org.graalvm.nativeimage:native-image-base"
+    "org.graalvm.nativeimage:objectfile"
+    "org.graalvm.nativeimage:pointsto"
+    "org.graalvm.nativeimage:svm"
+  }
+
+  /// Packages left off the class path only.
+  classpath: Listing<_jvm.MavenPackageDependency> = new {}
+
+  /// Packages left off the module path only.
+  modulepath: Listing<_jvm.MavenPackageDependency> = new {}
+}
+
+/// A Maven module as `group:artifact`.
+typealias ReachabilityModule = String(matches(Regex(#"[^:\s]+:[^:\s]+"#)))
+
+/// GraalVM reachability metadata for the image's Maven dependencies, linked by pkg.st when
+/// dependencies resolve through it.
+class ReachabilityMetadata {
+  /// Whether to ask pkg.st for metadata and pass it to Native Image; off unless turned on.
+  enabled: Boolean = false
+
+  /// Modules that get no metadata.
+  exclude: Listing<ReachabilityModule> = new {}
+}
+
+/// Compiler options of an image.
+open class NativeImageOptions {
+  /// Print verbose compiler output.
+  verbose: Boolean = false
+
+  /// Compiler that builds the image.
+  driverMode: NativeImageDriverMode = "embedded"
+
+  /// Classes linked at build time.
+  linkAtBuildTime: NativeImageLinkAtBuildTime = new {}
+
+  /// Classes initialized at build time.
+  classInit: NativeImageClassInit = new {}
+
+  /// Dependencies left off the class path and module path.
+  exclusions: NativeImageExclusions = new {}
+
+  /// Optimization level of the image.
+  optimization: OptimizationLevel = "auto"
+
+  /// Profile-guided optimization.
+  pgo: ProfileGuidedOptimization = new {}
+
+  /// Compiler feature classes to enable (`--features`).
+  features: Listing<_jvm.JvmClass> = new {}
+
+  /// Extra flags passed to `native-image`.
+  flags: Listing<NativeImageFlag> = new {}
+
+  /// Extra flags passed to the C compiler.
+  cflags: Listing<String> = new {}
+
+  /// Extra flags passed to the linker.
+  ldflags: Listing<String> = new {}
+
+  /// System properties set while the image builds.
+  defs: Mapping<String, String> = new {}
+
+  /// Reachability metadata for Maven dependencies; null on an artifact uses the project's.
+  reachabilityMetadata: ReachabilityMetadata?
+}
+
+/// Settings of the `nativeImage` block. Images take [reachabilityMetadata] from it; the other options are set
+/// on each artifact.
+class NativeImageSettings extends NativeImageOptions {}
+
+/// Common inputs and compiler options for Native Image and Web Image artifacts.
+abstract class NativeImageArtifact extends _artifacts.Artifact {
+  /// JAR artifacts to build from; empty takes every JAR the project declares, else its classes.
+  from: Listing<_artifacts.ArtifactName> = new {}
+
+  /// File name of the output; absent takes the project's name.
+  name: String?
+
+  /// Main class; absent takes `jvm.main`.
+  entrypoint: String?
+
+  /// Module holding [entrypoint]; absent takes the modular JAR the class is in.
+  moduleName: String?
+
+  /// Compiler options of this artifact.
+  options: NativeImageOptions = new {}
+}
+
+/// A native executable or shared library.
+class NativeImage extends NativeImageArtifact {
+  /// Whether to build an executable or a shared library.
+  type: ImageType = "binary"
+}
+
+/// WebAssembly memory model used by Web Image.
+typealias WebImageBackend = "wasm-gc" | "wasm-lm"
+
+/// JavaScript host supported by the generated bundle; generic supports both browser and Node APIs.
+typealias WebImageRuntime = "generic" | "browser" | "node"
+
+/// Compiles JVM code to a JavaScript loader and its companion WebAssembly module.
+class WebImage extends NativeImageArtifact {
+  /// WASM-GC uses the host garbage collector; WASM-LM uses linear memory.
+  backend: WebImageBackend = "wasm-gc"
+
+  /// JavaScript runtime to target. This does not select a WASI or provider-specific ABI.
+  runtime: WebImageRuntime = "generic"
+
+  /// Automatically start the VM when the generated JavaScript is loaded.
+  autoRun: Boolean = true
+
+  /// Generate a source map alongside the JavaScript loader.
+  sourceMap: Boolean = false
+}
+
+/// A native executable; amend [NativeImage.type] for a shared library.
+function nativeImage(): NativeImage = new {}
+
+/// A WebAssembly module and its JavaScript loader.
+function webImage(): WebImage = new {}

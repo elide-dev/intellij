@@ -30,6 +30,7 @@ import com.intellij.ui.layout.selectedValueIs
 import com.intellij.ui.layout.selectedValueMatches
 import dev.elide.intellij.Constants
 import dev.elide.intellij.project.ElideWorkspaces
+import dev.elide.intellij.service.elideProjectIndex
 import java.awt.Component
 import javax.swing.JEditorPane
 import javax.swing.JLabel
@@ -46,6 +47,7 @@ class ElideProjectSettingsControl(
 ) : AbstractExternalProjectSettingsControl<ElideProjectSettings>(initialSettings) {
   private lateinit var projectControls: DialogPanel
   private lateinit var workspaceScope: Cell<JEditorPane>
+  private lateinit var elideVersion: Cell<JLabel>
 
   private var distributionType: ElideDistributionSetting = initialSettings.elideDistributionType
   private var distributionPath: String = initialSettings.elideDistributionPath
@@ -85,6 +87,9 @@ class ElideProjectSettingsControl(
           .visibleIf(distributionTypeBox.component.selectedValueIs(ElideDistributionSetting.Custom))
 
         rowComment(Constants.Strings["settings.project.distribution.comment"])
+      }
+      row(Constants.Strings["settings.project.version.label"]) {
+        elideVersion = label("")
       }
 
       row(Constants.Strings["settings.project.flags.label"]) {
@@ -193,6 +198,12 @@ class ElideProjectSettingsControl(
 
     val ideProject = project
     val externalProjectPath = initialSettings.externalProjectPath
+
+    // the version the last sync of this project ran with; blank before the first one
+    elideVersion.component.text = when {
+      ideProject == null || externalProjectPath == null -> ""
+      else -> ideProject.elideProjectIndex[externalProjectPath]?.capabilities?.version.orEmpty()
+    }
 
     // a control filling a wizard's panel has no project yet, and so no index to ask about membership
     val members = when {

@@ -2,6 +2,17 @@
 ///
 /// Unset properties take Elide's defaults; `OTEL_*` and `ELIDE_OTEL_*` environment variables override this block, and
 /// `--otel-*` flags override both.
+///
+/// ```
+/// import "elide:opentelemetry.pkl" as OpenTelemetry
+///
+/// local collector = new OpenTelemetry.Destination {
+///   endpoint = "http://localhost:4317"
+///   protocol = "grpc"
+/// }
+///
+/// opentelemetry { destinations { ["collector"] = collector } }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.opentelemetry
 
@@ -46,16 +57,16 @@ typealias ResourceValue = String | Boolean | Int | Float
 
 /// Service identity, exported as `service.*` resource attributes.
 class ServiceSettings {
-  /// `service.name`.
+  /// Name of the service (`service.name`).
   name: String?
 
-  /// `service.version`.
+  /// Version of the service (`service.version`).
   version: String?
 
-  /// `service.namespace`.
+  /// Group of services this one belongs to (`service.namespace`).
   namespace: String?
 
-  /// `deployment.environment.name`.
+  /// Environment it runs in, such as `production` (`deployment.environment.name`).
   environment: String?
 }
 
@@ -110,7 +121,8 @@ class Destination {
   /// PostHog or Honeycomb region (`us`, `eu`), or Grafana Cloud zone (`prod-us-east-0`).
   region: String?
 
-  /// Signals to send here; every signal the provider accepts when unset.
+  /// Signals to send here. When unset, every signal the provider accepts, except Datadog (metrics and logs) and PostHog
+  /// (logs): list `traces` to send those there.
   signals: Listing<Signal>(isDistinct)?
 
   /// Body compression; `gzip` when unset.
@@ -209,7 +221,7 @@ class PropagationSettings {
   baggage: BaggageSettings = new {}
 }
 
-/// OpenTelemetry settings for this project.
+/// Settings of the `opentelemetry` block.
 class OpenTelemetrySettings {
   /// `false` turns telemetry off, whatever the environment says.
   enabled: Boolean?

@@ -12,6 +12,7 @@
  */
 package dev.elide.intellij.execution.coverage
 
+import dev.elide.intellij.project.model.ElideOutputs
 import com.intellij.openapi.diagnostic.Logger
 import dev.elide.intellij.Constants
 import org.jacoco.core.analysis.Analyzer
@@ -75,35 +76,22 @@ internal object ElideCoverageReports {
    * The threshold is what keeps a run that produced no coverage of its own from attaching the report of an earlier
    * one: the files stay in the output directory until the next `--coverage` run overwrites them.
    *
-   * Reports are looked for under both coverage directories: Elide 1.6 writes them under [REPORTS_DIR],
-   * while earlier releases wrote JVM coverage under [ARTIFACTS_DIR].
    */
   fun discover(projectRoot: Path, modifiedSince: Long = 0L): Artifacts {
-    val output = projectRoot.resolve(Constants.OUTPUT_DIR)
-    val reports = output.resolve(REPORTS_DIR).resolve(COVERAGE_DIR)
-    val artifacts = output.resolve(ARTIFACTS_DIR).resolve(COVERAGE_DIR)
-    val directories = listOf(reports, artifacts)
-    val discovered = directories.flatMap { dir ->
-      files(dir, modifiedSince) { it.name == LCOV_NAME || it.extension == EXEC_EXT || it.extension == XML_EXT }
+    val reports = projectRoot.resolve(Constants.OUTPUT_DIR).resolve(REPORTS_DIR).resolve(COVERAGE_DIR)
+    val discovered = files(reports, modifiedSince) {
+      it.name == LCOV_NAME || it.extension == EXEC_EXT || it.extension == XML_EXT
     }
-    // The same task may have outputs in both layouts after a CLI upgrade. Keep only its newest copy.
-    fun identity(path: Path): Path {
-      val directory = directories.first { path.startsWith(it) }
-      val relative = directory.relativize(path)
-      return relative.resolveSibling(path.nameWithoutExtension)
-    }
-    fun newest(extension: String): List<Path> = discovered.filter { it.extension == extension }
-      .groupBy(::identity)
-      .values.map { copies -> copies.maxBy { it.getLastModifiedTime() } }
+    fun identity(path: Path): Path = reports.relativize(path).resolveSibling(path.nameWithoutExtension)
 
-    val exec = newest(EXEC_EXT)
+    val exec = discovered.filter { it.extension == EXEC_EXT }
     val executionReports = exec.mapTo(HashSet(), ::identity)
     return Artifacts(
       lcov = discovered.filter { it.name == LCOV_NAME },
       exec = exec,
       // XML is another rendering of this task's probes, not another measurement. Never fall back to a possibly
       // stale XML sibling if reading current execution data fails. Filtering by run time happens before pairing.
-      xml = newest(XML_EXT).filterNot { identity(it) in executionReports },
+      xml = discovered.filter { it.extension == XML_EXT && identity(it) !in executionReports },
     )
   }
 
@@ -182,7 +170,7 @@ internal object ElideCoverageReports {
 
   /** Returns the directories under [projectRoot] holding the classes a JaCoCo execution file describes. */
   private fun classRoots(projectRoot: Path): List<Path> =
-    listOf(projectRoot.resolve(Constants.OUTPUT_DIR).resolve(JVM_DIR).resolve(CLASSES_DIR)).filter { it.exists() }
+    ElideOutputs.classRoots(projectRoot).filter { it.exists() }
 
   /** Loads each report atomically, then unions probes before deriving line and branch counters. */
   private fun readExecutionData(
@@ -356,17 +344,8 @@ internal object ElideCoverageReports {
   /** Directory under the project output holding the reports the CLI writes for humans and tools. */
   private const val REPORTS_DIR = "reports"
 
-  /** Directory under the project output holding build artifacts, including JaCoCo execution data before Elide 1.6. */
-  private const val ARTIFACTS_DIR = "artifacts"
-
-  /** Directory holding coverage under both [REPORTS_DIR] and [ARTIFACTS_DIR]. */
+  /** Directory holding coverage under [REPORTS_DIR]. */
   private const val COVERAGE_DIR = "coverage"
-
-  /** Directory under the project output holding JVM build outputs. */
-  private const val JVM_DIR = "jvm"
-
-  /** Directory under [JVM_DIR] holding compiled classes, one subdirectory per source set and compiler. */
-  private const val CLASSES_DIR = "classes"
 
   /** Name of a guest coverage report. */
   private const val LCOV_NAME = "lcov.info"

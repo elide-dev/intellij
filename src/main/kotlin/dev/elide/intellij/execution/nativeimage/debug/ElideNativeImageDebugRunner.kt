@@ -12,6 +12,7 @@
  */
 package dev.elide.intellij.execution.nativeimage.debug
 
+import dev.elide.intellij.execution.report.ElideReportLinkFilter
 import com.intellij.execution.configurations.RunProfile
 import com.intellij.execution.configurations.RunProfileState
 import com.intellij.execution.configurations.RunnerSettings
@@ -68,6 +69,7 @@ class ElideNativeImageDebugRunner : AsyncProgramRunner<RunnerSettings>() {
     val parameters = ElideNativeImageRunParameters(launch.commandLine, driver)
     val console = TextConsoleBuilderFactory.getInstance().createBuilder(project).apply {
       addFilter(ElideSourceLinkFilter(project, launch.root))
+      addFilter(ElideReportLinkFilter(launch.root))
     }
 
     val session = XDebuggerManager.getInstance(project).startSession(

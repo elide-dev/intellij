@@ -19,17 +19,17 @@ import kotlinx.serialization.encoding.encodeStructure
 import kotlinx.serialization.serializer
 
 /**
- * Semver-style version string.
+ * A semantic version: `1.4.2`, `2.0.0-rc.1` or `1.0.0+build.5`.
  */
 public typealias SemanticVersion = String
 
 /**
- * Semver-style version range string.
+ * A semantic version, optionally after `^`, `~`, `>`, `>=`, `<` or `<=`: `^1.4.2`.
  */
 public typealias SemanticVersionRange = String
 
 /**
- * Special symbolic version string.
+ * A version named by what it is instead of by number.
  */
 @Serializable
 @SerialName("elide.base.SymbolicVersion")
@@ -43,7 +43,7 @@ public enum class SymbolicVersion {
 }
 
 /**
- * Specifies a package version string, which can be `latest`, or a specific semver, or a version range.
+ * Version of a package: an exact version, a range or a [SymbolicVersion].
  */
 @Serializable
 @SerialName("elide.base.PackageVersion")
@@ -112,41 +112,41 @@ public sealed interface PackageVersion {
 }
 
 /**
- * Typealias for a dependency repository name.
+ * Name a dependency repository is declared under.
  */
 public typealias RepositoryName = String
 
 /**
- * Typealias for a dependency repository URL.
+ * URL of a dependency repository, such as `https://repo.example.com/releases`.
  */
 public typealias RepositoryUrl = String
 
 /**
- * Expects a file path.
+ * Path of a file or directory, relative to the project root unless absolute.
  */
 public typealias FilePath = String
 
 /**
- * Expects a shell command.
+ * Command line run by the shell, such as `elide run src/main.ts`.
  */
 public typealias ShellCommand = String
 
 /**
- * Expects a domain name.
+ * A domain name, such as `docs.example.com`, or `localhost`.
  */
 public typealias DomainName = String
 
 /**
- * Expects a file name.
+ * Name of a file, without a directory: no `/`, `\` or other character a file system reserves.
  */
 public typealias FileName = String
 
 /**
- * Expects a binary name.
+ * Name of an executable.
  */
 public typealias BinName = String
 
 /**
- * Defines a universal Package URL (purl) string format.
+ * A package URL (purl), such as `pkg:npm/react@19.0.0`.
  */
 public typealias Purl = String

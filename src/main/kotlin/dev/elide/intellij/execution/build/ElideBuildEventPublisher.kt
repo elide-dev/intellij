@@ -31,6 +31,7 @@ import com.intellij.openapi.externalSystem.model.task.ExternalSystemTaskId
 import com.intellij.openapi.project.Project
 import com.intellij.pom.Navigatable
 import dev.elide.intellij.Constants
+import dev.elide.intellij.execution.report.ElideReports
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlin.io.path.invariantSeparatorsPathString
@@ -79,18 +80,40 @@ internal class ElideBuildEventPublisher(
     runCatching { projectPath.toRealPath() }.getOrDefault(projectPath.normalize())
   }
 
+  /** The `Report:` line of this run, once the CLI printed one. */
+  var reportHint: ElideReports.Hint? = null
+    private set
+
   /**
    * Publishes progress and returns human console text independently of the original record stream.
    * Test adapters must receive the original line, not this rendered text.
    */
   fun accept(line: String): ElideBuildOutput {
     val decoded = parser.line(line)
+    (ElideReports.hint(line) ?: decoded.record?.string("text")?.let(ElideReports::hint))?.let { reportHint = it }
     decoded.record?.let {
       publishRecord(it)
       return ElideBuildOutput(claimed = true, text = it.console())
     }
     decoded.step?.let(::publishStep)
     return ElideBuildOutput(decoded.claimed, line)
+  }
+
+  /** Publishes one diagnostic per finding of `elide check`, on the run's root node. */
+  fun publishFindings(findings: List<ElideReports.Finding>) {
+    for (finding in findings) {
+      val severity = when (finding.level) {
+        "error" -> ElideBuildSeverity.ERROR
+        "note", "none" -> ElideBuildSeverity.INFO
+        else -> ElideBuildSeverity.WARNING
+      }
+      val message = "${finding.tool}: ${finding.message}" + (finding.ruleId?.let { " [$it]" } ?: "")
+      publishDiagnostic(
+        ElideBuildDiagnostic(severity, finding.tool, message, file = finding.file?.toString(),
+          line = finding.startLine, column = finding.startColumn),
+        taskId,
+      )
+    }
   }
 
   /**

@@ -21,6 +21,11 @@ class ElideBuildProgressRecordTest {
       "\"type\":\"step-finished\",\"task\":\"app:compile\",\"step\":\"resolve\"",
       "\"type\":\"message\",\"level\":\"warning\",\"text\":\"diagnostic\"",
       "\"type\":\"build-finished\",\"outcome\":\"failure\"",
+      "\"type\":\"tool\",\"name\":\"kotlinc\",\"version\":\"2.2.0\",\"state\":\"downloading\"",
+      "\"type\":\"device\",\"serial\":\"emulator-5554\"",
+      "\"type\":\"trace\",\"path\":\".dev/trace.json\"",
+      "\"type\":\"dependency\",\"ecosystem\":\"maven\",\"id\":\"g:a\",\"version\":\"1\",\"direct\":true",
+      "\"type\":\"dependencies\",\"ecosystem\":\"maven\",\"resolved\":3",
     ).forEach { fields ->
       val line = "{$fields,\"time\":1700000000123}"
       val decoded = ElideBuildProgressParser().line(line)
@@ -33,6 +38,18 @@ class ElideBuildProgressRecordTest {
         assertTrue(it.endsWith('\n'))
       }
     }
+  }
+
+  @Test fun `elide 1_7 records render as console lines`() {
+    fun console(json: String) = assertNotNull(ElideBuildProgressRecord.parse(json)).console()
+    assertEquals("✓ kotlinc 2.2.0 installed\n", console("""{"type":"tool","name":"kotlinc","version":"2.2.0","state":"installed","time":1}"""))
+    assertEquals("✗ kotlinc 2.2.0 failed\n", console("""{"type":"tool","name":"kotlinc","version":"2.2.0","state":"failed","time":1}"""))
+    assertNull(console("""{"type":"tool","name":"kotlinc","version":"2.2.0","state":"downloading","received":5,"time":1}"""))
+    assertEquals("Device: Pixel 9\n", console("""{"type":"device","serial":"emulator-5554","name":"Pixel 9","time":1}"""))
+    assertEquals("Device: emulator-5554\n", console("""{"type":"device","serial":"emulator-5554","time":1}"""))
+    assertEquals("Trace: .dev/trace.json\n", console("""{"type":"trace","path":".dev/trace.json","time":1}"""))
+    assertEquals("maven: 3 resolved\n", console("""{"type":"dependencies","ecosystem":"maven","resolved":3,"listed":3,"time":1}"""))
+    assertNull(console("""{"type":"dependency","ecosystem":"maven","id":"g:a","version":"1","direct":true,"time":1}"""))
   }
 
   @Test fun `message output preserves multiline diagnostics and source excerpts verbatim`() {

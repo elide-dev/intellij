@@ -12,6 +12,7 @@
  */
 package dev.elide.intellij.startup
 
+import dev.elide.intellij.service.ElideFlagsWatcher
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
@@ -43,6 +44,9 @@ class ElideStartupActivity : ProjectActivity {
 
     // coverage written by a run the IDE did not start — from a terminal, say — is attached when it appears
     ElideCoverageWatcher.getInstance(project).start()
+
+    // feature flag edits regenerate the editor types they describe
+    ElideFlagsWatcher.getInstance(project).start()
 
     // every base directory holding a manifest is a linked Elide project, not just the first one found
     for (baseDir in project.getBaseDirectories()) {

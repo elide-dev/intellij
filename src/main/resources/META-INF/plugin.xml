@@ -64,6 +64,7 @@
   <!-- the GDB/LLDB backends a Native Image debug session runs on; a marketplace plugin for IntelliJ IDEA Ultimate,
        so the Debug action falls back to offering its installation when it is absent -->
   <depends optional="true" config-file="plugin-nativeDebug.xml">com.intellij.nativeDebug</depends>
+  <depends optional="true" config-file="plugin-lsp4ij.xml">com.redhat.devtools.lsp4ij</depends>
 
   <!-- The legacy plugin alias exposes the test runner's public required content modules on 262+.
        It is optional because 253 provides the same classes on the core class path. -->
@@ -87,6 +88,8 @@
     <extensionPoint name="projectModelContributor"
                     interface="dev.elide.intellij.project.model.ElideProjectModelContributor"
                     dynamic="true"/>
+    <!-- starts a DAP session for a guest entrypoint of the manifest; implemented in plugin-lsp4ij.xml -->
+    <extensionPoint name="guestDebugger" interface="dev.elide.intellij.execution.dap.ElideGuestDebugger" dynamic="true"/>
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">
@@ -194,6 +197,23 @@
       <separator/>
       <add-to-group group-id="ExternalSystemView.TaskMenu" anchor="first"/>
       <add-to-group group-id="ExternalSystemView.ActionsToolbar.RunPanel"/>
+    </group>
+    <group id="Elide.Tools" text="Elide" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="Elide.OpenReport" class="dev.elide.intellij.action.ElideOpenReportAction"
+              text="Open Latest Report" description="Open the report page of the newest Elide run"/>
+      <action id="Elide.ReplayTestFailure" class="dev.elide.intellij.action.ElideReplayTestAction"
+              text="Replay Test Failure…" description="Replay, resume or rerun a failed case of the newest Elide test run">
+        <add-to-group group-id="TestTreePopupMenu" anchor="last"/>
+      </action>
+      <action id="Elide.Flags.List" class="dev.elide.intellij.action.ElideListFlagsAction"
+              text="List Feature Flags" description="Run elide flags list"/>
+      <action id="Elide.Flags.Set" class="dev.elide.intellij.action.ElideSetFlagAction"
+              text="Set Feature Flag…" description="Run elide flags set"/>
+      <action id="Elide.Types.Sync" class="dev.elide.intellij.action.ElideSyncTypesAction"
+              text="Sync Editor Types" description="Run elide types sync"/>
+      <action id="Elide.RegisterMcp" class="dev.elide.intellij.action.ElideRegisterMcpAction"
+              text="Register MCP Server" description="Register elide mcp for Junie and copy it for AI Assistant"/>
     </group>
   </actions>
 </idea-plugin>

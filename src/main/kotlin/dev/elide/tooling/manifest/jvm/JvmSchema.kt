@@ -5,6 +5,8 @@ package dev.elide.tooling.manifest.jvm
 import dev.elide.tooling.manifest.artifacts.Artifact
 import dev.elide.tooling.manifest.artifacts.ProjectArtifact
 import dev.elide.tooling.manifest.base.PackageVersion
+import dev.elide.tooling.manifest.dependencies.DependencyRecipe
+import dev.elide.tooling.manifest.dependencies.StructuredRequest
 import dev.elide.tooling.manifest.java.JavaCompiler
 import dev.elide.tooling.manifest.java.JavaNativeBinding
 import dev.elide.tooling.manifest.sources.ResourceEntry
@@ -34,7 +36,18 @@ import kotlinx.serialization.encoding.encodeStructure
 import kotlinx.serialization.serializer
 
 /**
- * Describes KJVM configurations for an Elide project.
+ * JARs, JVM applications, Maven resolution, and the Java and JVM settings of a project.
+ *
+ * ```
+ * import "elide:jvm.pkl" as Jvm
+ *
+ * dependencies {
+ *   (Jvm.springBoot("3.5.0")) { starter { "web" } }
+ * }
+ * artifacts {
+ *   ["app"] = (Jvm.jar()) { main = "com.example.Main" }
+ * }
+ * ```
  */
 @Serializable
 @SerialName("elide.jvm.Jvm")
@@ -51,41 +64,42 @@ public data object JvmModule {
 }
 
 /**
- * Options which apply to JARs.
+ * Settings of [Jar.options].
  */
 @Serializable
 @SerialName("elide.jvm.JarOptions")
 public data class JarOptions(
   /**
-   * Whether to apply compression.
+   * Whether to compress the JAR's entries.
    */
   public val compress: Boolean = true,
   /**
-   * Whether to add default manifest properties.
+   * Whether to write `Created-By`, and the project's name and version as `Implementation-Title` and
+   * `Implementation-Version`.
    */
   public val defaultManifestProperties: Boolean = true,
   /**
-   * Main entrypoint for the JAR, if applicable.
+   * Main class of the JAR, ahead of [Jar.main]; absent falls back to it, then to `jvm.main`.
    */
   public val entrypoint: String? = null,
 )
 
 /**
- * Describes a JAR output artifact.
+ * A JAR of the project's compiled classes and resources.
  */
 @Serializable
 @SerialName("elide.jvm.Jar")
 public open class Jar(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
-   * Filename for the resulting JAR.
+   * File name of the JAR, with or without `.jar`; absent takes the artifact's name.
    */
   public val name: String? = null,
   /**
-   * Optional main class for this JAR, added to the manifest automatically
+   * Main class of the JAR, written to the manifest as `Main-Class`; absent takes `jvm.main`.
    */
   public val main: String? = null,
   /**
@@ -94,7 +108,8 @@ public open class Jar(
   public val sources: List<String> = emptyList(),
   /**
    * JARs of other workspace projects whose contents this JAR also packages, each built first;
-   * written `project("name")`. Their manifests are dropped in favor of this JAR's own.
+   * written `module.project("name")` here, or a module-level `local` bound to `project("name")`.
+   * Their manifests are dropped in favor of this JAR's own.
    */
   public val from: List<ProjectArtifact> = emptyList(),
   /**
@@ -103,19 +118,20 @@ public open class Jar(
    */
   public val resources: List<ResourceEntry> = emptyList(),
   /**
-   * Keys and values to include in the JAR's manifest.
+   * Attributes of the JAR's manifest, over those from [manifestFile] and the defaults.
    */
   public val manifest: Map<String, String> = emptyMap(),
   /**
-   * Manifest file path
+   * A `MANIFEST.MF` whose attributes the JAR's manifest takes, relative to the project root.
    */
   public val manifestFile: String? = null,
   /**
-   * Patterns to exclude
+   * Entries to leave out: a pattern holding `/`, `*`, `?`, `[` or `]` is a path glob, and a dotted name is
+   * a package and its subpackages.
    */
   public val excludes: List<String> = emptyList(),
   /**
-   * Options for the JAR.
+   * Compression, default attributes and main class.
    */
   public val options: JarOptions = JarOptions(),
 ) : Artifact {
@@ -153,13 +169,13 @@ public open class Jar(
 }
 
 /**
- * Describes a sources JAR artifact that packages source files.
+ * A JAR of the project's source files.
  */
 @Serializable
 @SerialName("elide.jvm.SourceJar")
 public open class SourceJar(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -167,15 +183,15 @@ public open class SourceJar(
    */
   public val sources: List<String> = emptyList(),
   /**
-   * Classifier for the JAR (e.g., "sources" or "no-tzdb-sources").
+   * Suffix of the file name before `.jar`, and the classifier it publishes under; absent is `sources`.
    */
   public val classifier: String? = null,
   /**
-   * Patterns to exclude from the sources JAR.
+   * Path globs to leave out, relative to each source root.
    */
   public val excludes: List<String> = emptyList(),
   /**
-   * Patterns to include in the sources JAR.
+   * Has no effect; leave files out with [excludes].
    */
   public val includes: List<String> = emptyList(),
 ) : Artifact {
@@ -203,13 +219,13 @@ public open class SourceJar(
 }
 
 /**
- * Describes a Javadoc JAR artifact that generates and packages documentation.
+ * A JAR of documentation generated from the project's sources.
  */
 @Serializable
 @SerialName("elide.jvm.JavadocJar")
 public open class JavadocJar(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -217,29 +233,33 @@ public open class JavadocJar(
    */
   public val sources: List<String> = emptyList(),
   /**
-   * Package groupings for the Javadoc (title -> packages).
+   * Packages grouped on the overview page, by the title of each group.
    */
   public val groups: Map<String, List<String>> = emptyMap(),
   /**
-   * External documentation URLs to link.
+   * URLs of other documentation that types link to.
    */
   public val links: List<String> = emptyList(),
   /**
-   * Patterns to exclude from documentation.
+   * Packages to leave undocumented.
    */
   public val excludes: List<String> = emptyList(),
   /**
-   * Title for the browser window.
+   * Title of the browser window. Applies when `javadoc` generates the documentation.
    */
   public val windowTitle: String? = null,
   /**
-   * Title for the documentation.
+   * Title of the overview page. Applies when `javadoc` generates the documentation.
    */
   public val docTitle: String? = null,
   /**
    * Tool that generates the documentation; `auto` picks Dokka when the sources include Kotlin.
    */
   public val generator: JavadocGenerator = JavadocGenerator.Auto,
+  /**
+   * Doclet that renders the documentation when `javadoc` generates it; Dokka does not use one.
+   */
+  public val doclet: JavadocDoclet = JavadocDoclet.Elide,
 ) : Artifact {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -253,6 +273,7 @@ public open class JavadocJar(
     if (this.windowTitle != other.windowTitle) return false
     if (this.docTitle != other.docTitle) return false
     if (this.generator != other.generator) return false
+    if (this.doclet != other.doclet) return false
     return true
   }
 
@@ -266,12 +287,13 @@ public open class JavadocJar(
     result = 31 * result + (this.windowTitle?.hashCode() ?: 0)
     result = 31 * result + (this.docTitle?.hashCode() ?: 0)
     result = 31 * result + this.generator.hashCode()
+    result = 31 * result + this.doclet.hashCode()
     return result
   }
 }
 
 /**
- * Options which apply to a JVM application distribution.
+ * Settings of [JvmApplication.options].
  */
 @Serializable
 @SerialName("elide.jvm.JvmApplicationOptions")
@@ -302,7 +324,7 @@ public data class JvmApplicationOptions(
 @SerialName("elide.jvm.JvmApplication")
 public open class JvmApplication(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**
@@ -333,7 +355,7 @@ public open class JvmApplication(
    */
   public val contents: List<ResourceEntry> = emptyList(),
   /**
-   * Options for the distribution.
+   * Start scripts and archives of the distribution.
    */
   public val options: JvmApplicationOptions = JvmApplicationOptions(),
 ) : Artifact {
@@ -367,21 +389,83 @@ public open class JvmApplication(
 }
 
 /**
- * Base coordinate specification for a Maven package.
+ * Describes a shadow (fat) JAR: one runnable JAR holding the project's own JARs and the contents
+ * of every runtime dependency JAR, which `java -jar` launches with nothing else on the classpath.
+ *
+ * `META-INF/services` files are merged, dependency signatures and module descriptors are dropped,
+ * and the manifest is the project JAR's. Of any other path held by more than one JAR, the first on
+ * the classpath wins.
+ */
+@Serializable
+@SerialName("elide.jvm.ShadowJar")
+public open class ShadowJar(
+  /**
+   * Artifacts of this project to build before this one.
+   */
+  override val dependsOn: List<String> = emptyList(),
+  /**
+   * JAR artifacts making up the project's own code; empty packages this project's default JAR
+   * artifacts.
+   */
+  public val from: List<String> = emptyList(),
+  /**
+   * Filename for the resulting JAR. Defaults to the artifact's name.
+   */
+  public val name: String? = null,
+  /**
+   * Main class written to the manifest. Defaults to the project JAR's own, then `jvm.main`.
+   */
+  public val entrypoint: String? = null,
+  /**
+   * Keys and values to add to the JAR's manifest.
+   */
+  public val manifest: Map<String, String> = emptyMap(),
+  /**
+   * Patterns naming entries to leave out, spelled as for [Jar.excludes].
+   */
+  public val excludes: List<String> = emptyList(),
+) : Artifact {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other == null || javaClass != other.javaClass) return false
+    other as ShadowJar
+    if (this.dependsOn != other.dependsOn) return false
+    if (this.from != other.from) return false
+    if (this.name != other.name) return false
+    if (this.entrypoint != other.entrypoint) return false
+    if (this.manifest != other.manifest) return false
+    if (this.excludes != other.excludes) return false
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.name.hashCode()
+    result = 31 * result + this.dependsOn.hashCode()
+    result = 31 * result + this.from.hashCode()
+    result = 31 * result + (this.name?.hashCode() ?: 0)
+    result = 31 * result + (this.entrypoint?.hashCode() ?: 0)
+    result = 31 * result + this.manifest.hashCode()
+    result = 31 * result + this.excludes.hashCode()
+    return result
+  }
+}
+
+/**
+ * Group, name and classifier shared by the ways of writing a Maven coordinate as values.
  */
 @Serializable
 @SerialName("elide.jvm.MavenCoordinateSpec")
 public open class MavenCoordinateSpec(
   /**
-   * Group for the coordinate.
+   * Group of the coordinate.
    */
   public val group: String? = null,
   /**
-   * Name for the coordinate.
+   * Artifact name of the coordinate.
    */
   public val name: String? = null,
   /**
-   * Classifier for this Maven coordinate.
+   * Classifier of the coordinate.
    */
   public val classifier: String? = null,
 ) {
@@ -405,7 +489,7 @@ public open class MavenCoordinateSpec(
 }
 
 /**
- * Describes a Maven package dependency.
+ * A Maven package named in an exclusion. A dependency is a [MavenPackage].
  */
 @Serializable(with = MavenPackageSpec.Companion::class)
 public class MavenPackageSpec(
@@ -413,11 +497,11 @@ public class MavenPackageSpec(
   name: String? = null,
   classifier: String? = null,
   /**
-   * Version or symbolic version for the package.
+   * Version of the package; absent matches every version.
    */
   public val version: PackageVersion? = null,
   /**
-   * Full Maven coordinate for the package; if specified, this is preferred to the group and name.
+   * The whole coordinate, in place of [group] and [name].
    */
   public val coordinate: String? = null,
 ) : MavenCoordinateSpec(group=group, name=name, classifier=classifier),
@@ -481,19 +565,24 @@ public class MavenPackageSpec(
 }
 
 /**
- * Provides authentication settings for a remote Maven repository.
+ * Credentials of a repository to resolve from. A secret is named, never written: the variables
+ * are read when Elide first sends that repository a request, and one that is unset fails naming it.
  */
 @Serializable
 @SerialName("elide.jvm.MavenRepositoryCredentials")
 public data class MavenRepositoryCredentials(
   /**
-   * Username used for authentication with the remote repository.
+   * Username, written out. Name it with [usernameEnv] instead when it is a secret.
    */
   public val username: String? = null,
   /**
-   * Password used for authentication with the remote repository.
+   * Environment variable holding the username.
    */
-  public val password: String? = null,
+  public val usernameEnv: String? = null,
+  /**
+   * Environment variable holding the password or token.
+   */
+  public val passwordEnv: String? = null,
   /**
    * NTLM domain; setting either NTLM field selects connection-bound NTLM authentication.
    */
@@ -505,31 +594,37 @@ public data class MavenRepositoryCredentials(
 )
 
 /**
- * Describes a Maven repository to include when resolving dependencies.
+ * A Maven repository to resolve dependencies from.
  */
 @Serializable
 @SerialName("elide.jvm.MavenRepositorySpec")
 public data class MavenRepositorySpec(
   /**
-   * Optional descriptive name for this repository.
+   * Descriptive name of the repository.
    */
   public val name: String? = null,
   /**
-   * Optional description for this repository.
+   * What the repository holds.
    */
   public val description: String? = null,
   /**
-   * Optional authentication material for this repository.
+   * Credentials for this repository; they are sent to it and to no other origin.
    */
   public val credentials: MavenRepositoryCredentials = MavenRepositoryCredentials(),
   /**
-   * URL where this repository can be accessed.
+   * URL where this repository can be accessed. It carries no credentials.
    */
   public val url: String,
+  /**
+   * Groups resolved from this repository. When any are declared the repository is asked for those
+   * groups only, and those groups are requested from no repository that does not declare them,
+   * default or not.
+   */
+  public val groups: List<String> = emptyList(),
 ) : MavenRepository
 
 /**
- * Coordinates for this project as a library.
+ * Coordinate of a project as a library.
  */
 @Serializable(with = MavenLibraryCoordinate.Companion::class)
 public class MavenLibraryCoordinate(
@@ -572,45 +667,28 @@ public class MavenLibraryCoordinate(
 }
 
 /**
- * Configuration for Maven dependency resolution.
+ * Resolution policy for the Maven graphs of a project: versions, repositories, exclusions and
+ * substitutions. Nothing here adds a dependency.
  */
 @Serializable
-@SerialName("elide.jvm.MavenDependencies")
-public data class MavenDependencies(
+@SerialName("elide.jvm.MavenResolutionPolicy")
+public data class MavenResolutionPolicy(
   /**
-   * A list of Maven package dependencies to be resolved for this project.
+   * The exact version every graph of the project selects for a module, direct or transitive. A
+   * declaration without a version takes it; one at another version is an error. A workspace
+   * member sees the root's pins under its own and overrides them by key.
    */
-  public val packages: List<MavenPackageDependency> = emptyList(),
+  public val pins: Map<String, String> = emptyMap(),
   /**
-   * A list of Maven packages to make available at dev-time only.
+   * BOMs, in no order. In every graph of the project a BOM versions the declarations of the
+   * modules it lists that carry no version, and manages transitive requests for them by the
+   * graph's selection rule; a pin and a declared version come first. A workspace member's BOMs
+   * are its own and the root's.
    */
-  public val devPackages: List<MavenPackageDependency> = emptyList(),
+  public val boms: List<String> = emptyList(),
   /**
-   * A list of dependencies to include specifically on the module path.
-   */
-  public val modules: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven packages to be resolved as compile-time only dependencies.
-   */
-  public val compileOnly: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven package dependencies to be resolved as runtime dependencies.
-   */
-  public val runtimeOnly: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven package dependencies to be resolved as processor dependencies.
-   */
-  public val processors: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven package dependencies to be resolved for this project.
-   */
-  public val testPackages: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven package dependencies to be resolved as Kotlin compiler plugins.
-   */
-  public val kotlinPlugins: List<MavenPackageDependency> = emptyList(),
-  /**
-   * A list of Maven package dependencies to be excluded from resolution and classpath calculations.
+   * Maven coordinates left out of every graph of the project and off every classpath. A workspace
+   * member's exclusions are its own: the root's do not reach it.
    */
   public val exclusions: List<MavenPackageDependency> = emptyList(),
   /**
@@ -621,72 +699,139 @@ public data class MavenDependencies(
    * annotation processors and tests is the file named here. This is how a patched or stripped copy
    * of a published artifact is used without dropping the coordinate from the graph.
    *
-   * A key of `group:artifact` matches every version; `group:artifact:version` matches one. Paths
-   * are resolved against the directory of the manifest declaring them, and a workspace member sees
-   * its workspace root's substitutions under its own. A file produced by the build needs the task
-   * that writes it ordered ahead of whatever reads the classpath.
+   * A key of `group:artifact` matches every version; `group:artifact:version` matches one. A
+   * value is `file:` and a path, resolved against the directory of the manifest declaring it, and
+   * a workspace member sees its workspace root's substitutions under its own. A file produced by
+   * the build needs the task that writes it ordered ahead of whatever reads the classpath.
    */
   public val substitutions: Map<String, String> = emptyMap(),
   /**
-   * A suite of extra Maven repositories.
+   * Maven repositories beside the defaults, by ID. A workspace member sees the root's repositories
+   * under its own; the member's entry wins by ID.
    */
   public val repositories: Map<String, MavenRepository> = emptyMap(),
   /**
-   * Whether to enable default repositories like Maven Central. Defaults to `true`.
+   * Whether to enable default repositories like Maven Central. Defaults to `true`. They are off
+   * for a workspace member when either the root or the member turns them off.
    */
   public val enableDefaultRepositories: Boolean = true,
   /**
-   * Path to local maven repository
+   * Whether a Kotlin Multiplatform library resolves to the JVM module its Gradle Module Metadata
+   * names, read from the repository that served its POM. Defaults to `true`; `false` reads every
+   * library from its POM alone, and `false` in a workspace root does so for every member.
+   */
+  public val gradleMetadata: Boolean = true,
+  /**
+   * Whether Maven resolution is hardened: artifacts download into the project's own repository and
+   * are copied, the user's `~/.m2` is neither read nor written, and installs behave as under
+   * `--frozen`. Defaults to `false`; on for a workspace member when either the root or the member
+   * turns it on. `--no-hardened` turns it off for one command.
+   */
+  public val hardened: Boolean = false,
+  /**
+   * Path to the local Maven repository. A workspace member's wins over the root's.
    */
   public val localRepository: String? = null,
+  /**
+   * Which version wins an ordinary JVM library conflict: by default the nearest request, or the
+   * highest requested version. Set this in a standalone project or workspace root, never a member.
+   */
+  public val versionSelection: MavenVersionSelection? = null,
 )
 
 /**
- * Shorthand for Spring Boot starter dependencies; expands into [MavenDependencies].
+ * A Maven package built from values: a request of a `dependencies` listing, for a coordinate a
+ * manifest computes instead of writing out.
+ */
+@Serializable
+@SerialName("elide.jvm.MavenPackage")
+public data class MavenPackage(
+  /**
+   * Group of the package.
+   */
+  public val group: String,
+  /**
+   * Artifact name of the package.
+   */
+  public val name: String,
+  /**
+   * Version; absent, a pin, the workspace root, a graph upstream or a BOM decides it.
+   */
+  public val version: String? = null,
+  /**
+   * Classifier of the artifact.
+   */
+  public val classifier: String? = null,
+  /**
+   * Packaging of the artifact; absent is `jar`.
+   */
+  public val packaging: String? = null,
+) : StructuredRequest
+
+/**
+ * Recipe for Spring Boot starters: an entry of a `dependencies` listing.
  *
  * Starters follow the fixed convention `org.springframework.boot:spring-boot-starter-<name>`, so
  * only the simple name is declared here. Artifacts which do not follow it — `spring-boot-devtools`,
- * or anything in the `org.springframework` group — are declared in `maven` as ordinary coordinates;
- * the two merge.
+ * or anything in the `org.springframework` group — are declared as ordinary `maven:` entries.
  */
 @Serializable
-@SerialName("elide.jvm.SpringDependencies")
-public data class SpringDependencies(
+@SerialName("elide.jvm.SpringBoot")
+public data class SpringBoot(
   /**
    * Spring Boot version. Starters are versioned by Spring Boot, not by Spring Framework.
    */
   public val version: PackageVersion,
   /**
-   * Starters to resolve into the compile scope.
+   * Starters every run reaches.
    */
   public val starter: List<String> = emptyList(),
   /**
-   * Starters to resolve into the test scope.
+   * Starters host test runs reach.
    */
   public val testStarter: List<String> = emptyList(),
   /**
-   * Expanded compile-scope coordinates; consumed by the manifest codec.
+   * Expanded library coordinates; consumed by the manifest reader.
    */
-  public val packages: List<String>,
+  public val libraries: List<String>,
   /**
-   * Expanded test-scope coordinates; consumed by the manifest codec.
+   * Expanded host-test coordinates; consumed by the manifest reader.
    */
-  public val testPackages: List<String>,
-)
+  public val hostTestLibraries: List<String>,
+) : DependencyRecipe
 
 /**
- * Micronaut core modules, all versioned with Micronaut Core (not the platform BOM).
+ * Recipe for Micronaut core modules, all versioned with Micronaut Core (not the platform BOM),
+ * and the matching annotation processor: an entry of a `dependencies` listing.
  */
 @Serializable
-@SerialName("elide.jvm.MicronautDependencies")
-public data class MicronautDependencies(
+@SerialName("elide.jvm.Micronaut")
+public data class Micronaut(
+  /**
+   * Micronaut Core version.
+   */
   public val version: PackageVersion,
+  /**
+   * Modules every run reaches, by the name after `micronaut-`.
+   */
   public val modules: List<String> = emptyList(),
+  /**
+   * Modules host test runs reach, by the name after `micronaut-`.
+   */
   public val testModules: List<String> = emptyList(),
-  public val packages: List<String>,
-  public val testPackages: List<String>,
+  /**
+   * Expanded library coordinates; consumed by the manifest reader.
+   */
+  public val libraries: List<String>,
+  /**
+   * Expanded host-test coordinates; consumed by the manifest reader.
+   */
+  public val hostTestLibraries: List<String>,
+  /**
+   * Expanded annotation processor coordinates; consumed by the manifest reader.
+   */
   public val processors: List<String>,
-)
+) : DependencyRecipe
 
 /**
  * Optional application configuration, rendered by Pkl without a framework-specific key allowlist.
@@ -701,17 +846,17 @@ public data class MicronautConfiguration(
 )
 
 /**
- * Controls features related to JVM support in Elide projects.
+ * Settings of `jvm.features`: what Elide adds to JVM projects.
  */
 @Serializable
 @SerialName("elide.jvm.JvmFeatures")
 public data class JvmFeatures(
   /**
-   * Automatically provide test dependencies for JVM projects, like JUnit.
+   * Whether test source sets get JUnit without declaring it.
    */
   public val testing: Boolean = true,
   /**
-   * Whether auto-modules are enabled (JDK 9+ modulepath handling).
+   * Has no effect.
    */
   public val automodules: Boolean = true,
   /**
@@ -721,21 +866,21 @@ public data class JvmFeatures(
 )
 
 /**
- * Controls settings relating to the Java language.
+ * Settings of `jvm.java`.
  */
 @Serializable
 @SerialName("elide.jvm.JavaLanguage")
 public data class JavaLanguage(
   /**
-   * The source version to use.
+   * Java release the sources are written for, as `javac --source` takes it.
    */
   public val source: JvmTargetLevel = JvmTargetLevel.Auto,
   /**
-   * The release version to use.
+   * Java release to compile against and for, as `javac --release` takes it.
    */
   public val release: JvmTargetLevel = JvmTargetLevel.Auto,
   /**
-   * Configuration for the Java compiler.
+   * Compiler, flags and Error Prone.
    */
   public val compiler: JavaCompiler = JavaCompiler(),
   /**
@@ -770,7 +915,7 @@ public data class JavaSourceSetSettings(
 )
 
 /**
- * Specifies settings which apply to JVM targets.
+ * Settings of the `jvm` block.
  */
 @Serializable
 @SerialName("elide.jvm.JvmSettings")
@@ -780,45 +925,45 @@ public data class JvmSettings(
    */
   public val micronaut: MicronautConfiguration? = null,
   /**
-   * Entrypoint class for this project as an application.
+   * Main class of the project, which `elide run`, JARs, applications and native images start.
    */
   public val main: String? = null,
   /**
-   * Set the JVM bytecode target level for this project.
+   * Java release compiled classes run on.
    */
   public val target: JvmTargetLevel = JvmTargetLevel.Auto,
   /**
-   * Set a custom Java Home override for this project.
+   * Java home for external compilers and forked JVMs; absent takes Elide's own.
    */
   public val javaHome: String? = null,
   /**
-   * Prefer Bali from PATH for external JVM invocations.
+   * Whether external JVM runs launch `bali` from `PATH` in place of `java`.
    */
   public val preferBali: Boolean = false,
   /**
-   * Controls features and settings related to JVM support.
+   * What Elide adds to the project's classpaths.
    */
   public val features: JvmFeatures = JvmFeatures(),
   /**
-   * Java language settings.
+   * Java releases, compiler and header bindings.
    */
   public val java: JavaLanguage = JavaLanguage(),
   /**
-   * Runtime JVM flags.
+   * JVM flags for `elide run`, tests and start scripts, such as `-Xmx512m`.
    */
   public val flags: List<String> = emptyList(),
   /**
-   * Runtime definitions (system properties).
+   * System properties (`-D<name>=<value>`), set wherever [flags] apply.
    */
   public val defs: Map<String, String> = emptyMap(),
   /**
-   * Controls whether debug info (`-g`) is emitted during compilation. Defaults to true.
+   * Whether classes carry debug information (`-g`).
    */
   public val debug: Boolean = true,
 )
 
 /**
- * JVM target levels as integers.
+ * A Java release such as `21` or `25`, `1.8` or `1.9`, or `"auto"` for Elide's default.
  */
 @Serializable
 @SerialName("elide.jvm.JvmTargetLevel")
@@ -899,22 +1044,22 @@ public sealed interface JvmTargetLevel {
 }
 
 /**
- * JVM target levels as enumeration.
+ * Java release code is compiled for; see [JvmTargetLevel].
  */
 public typealias JvmTarget = JvmTargetLevel
 
 /**
- * Maven group string.
+ * Group of a Maven coordinate, such as `com.google.guava`.
  */
 public typealias MavenGroup = String
 
 /**
- * Maven module string.
+ * Artifact name of a Maven coordinate, such as `guava`.
  */
 public typealias MavenModule = String
 
 /**
- * Matches against Maven coordinate strings.
+ * A Maven coordinate, such as `com.google.guava:guava:33.4.8-jre`.
  *
  * Accepts `group:artifact`, `group:artifact:version`, the Gradle 4-part
  * `group:artifact:version:classifier`, and the Aether 5-part
@@ -923,12 +1068,27 @@ public typealias MavenModule = String
 public typealias MavenCoordinate = String
 
 /**
+ * A module as `group:artifact`: a pin on it covers every classifier and packaging type.
+ */
+public typealias MavenResolutionModule = String
+
+/**
+ * An exact Maven version, not a range or a dynamic selector.
+ */
+public typealias MavenResolutionVersion = String
+
+/**
+ * A BOM as `group:artifact:version`, at an exact version.
+ */
+public typealias MavenBomCoordinate = String
+
+/**
  * Simple name of a Spring Boot starter — the segment following `spring-boot-starter-`.
  */
 public typealias SpringStarterName = String
 
 /**
- * Known standard JAR manifest keys.
+ * Attributes commonly set in a JAR's manifest.
  */
 @Serializable
 @SerialName("elide.jvm.StandardManifestKey")
@@ -962,17 +1122,17 @@ public enum class StandardManifestKey {
 }
 
 /**
- * Key within a JAR manifest.
+ * Name of an attribute in a JAR's manifest, such as `Implementation-Vendor`.
  */
 public typealias JarManifestKey = String
 
 /**
- * Value within a JAR manifest.
+ * Value of an attribute in a JAR's manifest.
  */
 public typealias JarManifestValue = String
 
 /**
- * Class name for a JVM class, which is a string.
+ * Fully qualified name of a class, such as `com.example.Main`.
  */
 public typealias JvmClass = String
 
@@ -992,6 +1152,22 @@ public enum class JavadocGenerator {
   Javadoc,
   @SerialName("dokka")
   Dokka,
+}
+
+/**
+ * Doclet that renders the documentation when `javadoc` generates it.
+ *
+ * - `elide`: Elide's doclet: searchable HTML with a Markdown twin of each page, `llms.txt` and a
+ *   JSON model of the API.
+ * - `standard`: the JDK's standard doclet.
+ */
+@Serializable
+@SerialName("elide.jvm.JavadocDoclet")
+public enum class JavadocDoclet {
+  @SerialName("elide")
+  Elide,
+  @SerialName("standard")
+  Standard,
 }
 
 /**
@@ -1017,6 +1193,17 @@ public typealias ApplicationName = String
  * absolute, so what it names stays inside the tree the archives carry.
  */
 public typealias DistributionDirectory = String
+
+/**
+ * Name of an environment variable.
+ */
+public typealias EnvironmentVariable = String
+
+/**
+ * A Maven group a repository serves: a group name, which matches that group alone, or a name
+ * ending in `.*`, which matches the named group and every group beneath it.
+ */
+public typealias MavenRepositoryGroup = String
 
 /**
  * Maven packages can be specified structurally, as coordinate strings, as local JAR paths, or as
@@ -1089,7 +1276,7 @@ public sealed interface MavenPackageDependency {
 }
 
 /**
- * Specifies a simple Maven repository endpoint or structural definition.
+ * A Maven repository: its URL, or a [MavenRepositorySpec] with groups or credentials.
  */
 @Serializable
 @SerialName("elide.jvm.MavenRepository")
@@ -1124,4 +1311,21 @@ public sealed interface MavenRepository {
       }
     }
   }
+}
+
+/**
+ * The local file standing in for a Maven coordinate: `file:` and a path.
+ */
+public typealias MavenSubstitutionFile = String
+
+/**
+ * Conflict rule for ordinary JVM libraries when nothing fixes the version.
+ */
+@Serializable
+@SerialName("elide.jvm.MavenVersionSelection")
+public enum class MavenVersionSelection {
+  @SerialName("nearest-wins")
+  Nearest_wins,
+  @SerialName("highest-wins")
+  Highest_wins,
 }

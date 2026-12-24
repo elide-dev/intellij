@@ -26,6 +26,8 @@ import dev.elide.project.manifest.dependencies
 import dev.elide.project.manifest.sourcePaths
 import dev.elide.project.manifest.packagedSourceSets
 import dev.elide.project.manifest.projectReferences
+import dev.elide.project.manifest.platform
+import dev.elide.tooling.manifest.sources.SourceSetPlatform
 import dev.elide.project.manifest.referencedSourceSets
 import dev.elide.project.manifest.resourcePaths
 import dev.elide.project.manifest.sourceSetsForArtifactOutput
@@ -71,6 +73,8 @@ object ElideProjectModel {
     workspace: ElideResolvedWorkspace,
     buildTasks: List<ElideBuildTaskInfo> = emptyList(),
     jdkHome: String = "",
+    capabilities: ElideCapabilitiesData? = null,
+    toolchainJdks: Map<String, String> = emptyMap(),
   ): DataNode<ProjectData> {
     val projectPath = workspace.root.root
     val projectData = ProjectData(
@@ -88,7 +92,9 @@ object ElideProjectModel {
     val artifacts = ArtifactIndex(workspace.projects)
 
     // the JDK is selected per project and applied to its own modules; contributors must not re-run it
-    val jdks = workspace.projects.associate { it.name to ElideJdkSelector.selectJdk(it.manifest, it.root, jdkHome) }
+    val jdks = workspace.projects.associate {
+      it.name to ElideJdkSelector.selectJdk(it.manifest, it.root, jdkHome, toolchainJdks[it.name])
+    }
 
     // a member resolves its dependencies into the workspace root's repository, so the layout the library names are
     // parsed against is the one the manifest that owns that repository declares
@@ -121,7 +127,9 @@ object ElideProjectModel {
       val container = projectNode.createChild(ProjectKeys.MODULE, containerModule(workspace, project, projectData))
       container.createChild(ModuleSdkData.KEY, ModuleSdkData(jdks[project.name]))
 
-      val projectModules = project.manifest.sources.entries.map { (name, sourceSet) ->
+      val projectModules = project.manifest.sources.entries.filter { (name, _) ->
+        project.manifest.platform(name) == SourceSetPlatform.Jvm
+      }.map { (name, sourceSet) ->
         buildSourceSetModule(projectNode, workspace, project, projectLibraries, name, sourceSet, jdks[project.name])
       }
 
@@ -157,6 +165,7 @@ object ElideProjectModel {
           project = project,
           workspace = workspace,
           buildTasks = buildTasks,
+          capabilities = capabilities,
         ),
       )
     }
@@ -260,7 +269,8 @@ object ElideProjectModel {
      * after the artifact, which is how the entry is related back to the source sets packaged into it.
      */
     fun resolve(entry: String): ArtifactOutput? {
-      val path = runCatching { Path.of(entry).toAbsolutePath().normalize() }.getOrNull() ?: return null
+      val physical = runCatching { Path.of(entry).toAbsolutePath().normalize() }.getOrNull() ?: return null
+      val path = runCatching { Path.of(ElideOutputs.logical(physical.toString().replace('\\', '/'))) }.getOrNull() ?: return null
       val (dir, project, staged) = roots.firstOrNull { (dir, _, staged) ->
         path.startsWith(dir) && (!staged || (dir.relativize(path).nameCount == 2 && path.fileName.toString() == "classes.jar"))
       } ?: return null
@@ -271,7 +281,7 @@ object ElideProjectModel {
 
   /** Repository root the manifest resolves Maven dependencies into, as a path prefix of every library in it. */
   private fun librariesRoot(manifest: ProjectModule): String {
-    return manifest.dependencies.maven.localRepository?.let { customPath ->
+    return manifest.dependencyResolution.maven.localRepository?.let { customPath ->
       if (customPath.endsWith("/")) customPath else "$customPath/"
     } ?: DEFAULT_LIBRARIES_ROOT
   }
@@ -449,6 +459,7 @@ object ElideProjectModel {
         val consumers = modules.filter {
           val type = it.sourceSet.effectiveType(it.name)
           it.project.name == project.name && when {
+            reference.sourceSet != null -> it.name == reference.sourceSet
             reference.test -> type == SourceSetType.Test
             else -> type == SourceSetType.Source || type == SourceSetType.Example
           }
@@ -570,8 +581,9 @@ object ElideProjectModel {
       data
     }.toMutableList()
 
-    if (scope != null) for (generator in listOf("java", "kapt")) {
-      val generated = projectPath.resolve(".dev/jvm/generated-sources/$sourceSetName/$generator")
+    if (scope != null) for ((generator, compiler) in listOf("java" to "java", "kapt" to "kotlin")) {
+      val generated = ElideOutputs.outputRoot(projectPath, "compile-$compiler-$sourceSetName")
+        .resolve("jvm/generated-sources/$sourceSetName/$generator")
       if (!generated.isDirectory()) continue
       val path = generated.toCanonicalPath()
       val data = contentRoots.asSequence().filter { path.isPathUnder(it.rootPath) }.maxByOrNull { it.rootPath.length }
@@ -634,7 +646,7 @@ object ElideProjectModel {
    * @return The parsed library name, never null (see [generateFallbackLibraryName]).
    */
   internal fun parseLibraryName(classpathEntry: String, librariesRoot: String): String {
-    val entry = classpathEntry.replace('\\', '/')
+    val entry = ElideOutputs.logical(classpathEntry.replace('\\', '/'))
     explodedLibraryCoordinate(entry)?.let { return it }
     if (entry.endsWith("/android.jar") && "/platforms/android-" in entry) {
       return "Android API ${entry.substringBeforeLast('/').substringAfterLast("android-")} platform"
@@ -669,7 +681,7 @@ object ElideProjectModel {
 
   internal fun explodedLibraryCoordinate(entry: String): String? {
     val marker = "/.dev/android/libraries/"
-    val normalized = "/" + entry.replace('\\', '/').removePrefix("/")
+    val normalized = ElideOutputs.logical("/" + entry.replace('\\', '/').removePrefix("/"))
     val index = normalized.lastIndexOf(marker)
     if (index < 0) return null
     val parts = normalized.substring(index + marker.length).split('/')

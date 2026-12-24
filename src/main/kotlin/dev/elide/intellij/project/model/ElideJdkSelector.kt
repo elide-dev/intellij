@@ -27,7 +27,8 @@ import java.nio.file.Path
 /**
  * Selects the JDK used by an imported Elide project, based on the manifest's JVM settings.
  *
- * Selection priority is:
+ * An explicit JDK home (the linked project's setting) wins, then the JDK `elide toolchain list` reports as runnable,
+ * then the manifest's `jvm.javaHome`, then `JAVA_HOME`. Without any, selection priority is:
  * 1. `jvm.target` - The target JVM version
  * 2. `jvm.java.release` - The Java release version
  * 3. `jvm.java.source` - The Java source version
@@ -62,15 +63,25 @@ object ElideJdkSelector {
    * @param manifest The Elide package manifest.
    * @return The name of the selected JDK, or null if no suitable JDK is available.
    */
-  fun selectJdk(manifest: ProjectModule, projectRoot: Path? = null, jdkHome: String = ""): String? {
-    val requested = jdkHome.takeIf { it.isNotBlank() } ?: manifest.jvm?.javaHome
-    val home = requested ?: System.getenv("JAVA_HOME")?.takeIf { it.isNotBlank() }
-    if (home != null) {
+  fun selectJdk(
+    manifest: ProjectModule,
+    projectRoot: Path? = null,
+    jdkHome: String = "",
+    toolchainJdk: String? = null,
+  ): String? {
+    // each candidate is a home and whether it was asked for explicitly, which makes an invalid one an error
+    val candidates = listOfNotNull(
+      jdkHome.takeIf { it.isNotBlank() }?.let { it to true },
+      toolchainJdk?.takeIf { it.isNotBlank() }?.let { it to false },
+      manifest.jvm?.javaHome?.let { it to true },
+      System.getenv("JAVA_HOME")?.takeIf { it.isNotBlank() }?.let { it to false },
+    )
+    for ((home, requested) in candidates) {
       val path = Path.of(home).let { if (it.isAbsolute || projectRoot == null) it else projectRoot.resolve(it) }
         .toAbsolutePath().normalize().toString()
       val java = JavaSdk.getInstance()
       if (!java.isValidSdkHome(path)) {
-        require(requested == null) { "Not a valid JDK home: $path" }
+        require(!requested) { "Not a valid JDK home: $path" }
       } else {
         val application = ApplicationManager.getApplication()
         val existing = application.runReadAction<Sdk?> {

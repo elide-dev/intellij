@@ -1,0 +1,631 @@
+/// JARs, JVM applications, Maven resolution, and the Java and JVM settings of a project.
+///
+/// ```
+/// import "elide:jvm.pkl" as Jvm
+///
+/// dependencies {
+///   (Jvm.springBoot("3.5.0")) { starter { "web" } }
+/// }
+/// artifacts {
+///   ["app"] = (Jvm.jar()) { main = "com.example.Main" }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.jvm
+
+import "artifacts.pkl" as artifacts
+import "base.pkl" as common
+import "dependencies.pkl" as deps
+import "java.pkl" as _java
+import "sources.pkl" as sources
+
+/// A Java release such as `21` or `25`, `1.8` or `1.9`, or `"auto"` for Elide's default.
+typealias JvmTargetLevel = "latest" | "stable" | "auto" | Float(1.8) | Float(1.9) | Int8(isBetween(8, 29))
+
+/// Java release code is compiled for; see [JvmTargetLevel].
+typealias JvmTarget = JvmTargetLevel
+
+/// Group of a Maven coordinate, such as `com.google.guava`.
+typealias MavenGroup = String
+
+/// Artifact name of a Maven coordinate, such as `guava`.
+typealias MavenModule = String
+
+/// A Maven coordinate, such as `com.google.guava:guava:33.4.8-jre`.
+///
+/// Accepts `group:artifact`, `group:artifact:version`, the Gradle 4-part
+/// `group:artifact:version:classifier`, and the Aether 5-part
+/// `group:artifact:extension:classifier:version` (2–5 colon-separated segments).
+typealias MavenCoordinate = deps.MavenCoordinate
+
+/// A module as `group:artifact`: a pin on it covers every classifier and packaging type.
+typealias MavenResolutionModule = String(matches(Regex(#"^[a-zA-Z0-9_\-.]+:[a-zA-Z0-9_\-.]+$"#)))
+
+/// An exact Maven version, not a range or a dynamic selector.
+typealias MavenResolutionVersion = String(
+    matches(Regex(#"^[a-zA-Z0-9_][a-zA-Z0-9_.+\-]*$"#)),
+    this != "LATEST", this != "RELEASE"
+)
+
+/// A BOM as `group:artifact:version`, at an exact version.
+typealias MavenBomCoordinate = String(
+    matches(Regex(#"^[a-zA-Z0-9_\-.]+:[a-zA-Z0-9_\-.]+:[a-zA-Z0-9_][a-zA-Z0-9_.+\-]*$"#)),
+    !endsWith(":LATEST"), !endsWith(":RELEASE")
+)
+
+/// Simple name of a Spring Boot starter — the segment following `spring-boot-starter-`.
+typealias SpringStarterName = String(matches(Regex(#"^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$"#)))
+
+/// Attributes commonly set in a JAR's manifest.
+typealias StandardManifestKey = "Implementation-Title" | "Implementation-Version" | "Implementation-Vendor" |
+    "Implementation-URL" | "Implementation-Description" | "Implementation-Build-Id" |
+    "Implementation-Build-Time" | "Implementation-Build-Host" | "Implementation-Build-User" |
+    "Class-Path" | "Main-Class" | "Bundle-SymbolicName" | "Bundle-Version"
+
+/// Name of an attribute in a JAR's manifest, such as `Implementation-Vendor`.
+typealias JarManifestKey = String
+
+/// Value of an attribute in a JAR's manifest.
+typealias JarManifestValue = String
+
+/// Fully qualified name of a class, such as `com.example.Main`.
+typealias JvmClass = String
+
+/// Settings of [Jar.options].
+class JarOptions {
+  /// Whether to compress the JAR's entries.
+  compress: Boolean = true
+
+  /// Whether to write `Created-By`, and the project's name and version as `Implementation-Title` and
+  /// `Implementation-Version`.
+  defaultManifestProperties: Boolean = true
+
+  /// Main class of the JAR, ahead of [Jar.main]; absent falls back to it, then to `jvm.main`.
+  entrypoint: String?
+}
+
+/// A JAR of the project's compiled classes and resources.
+open class Jar extends artifacts.Artifact {
+  /// File name of the JAR, with or without `.jar`; absent takes the artifact's name.
+  name: common.FileName?
+
+  /// Main class of the JAR, written to the manifest as `Main-Class`; absent takes `jvm.main`.
+  main: String? = null
+
+  /// Which source sets to build this JAR from; empty packages every non-test source set.
+  sources: Listing<sources.SourceSetName> = new {}
+
+  /// JARs of other workspace projects whose contents this JAR also packages, each built first;
+  /// written `module.project("name")` here, or a module-level `local` bound to `project("name")`.
+  /// Their manifests are dropped in favor of this JAR's own.
+  from: Listing<artifacts.ProjectArtifact> = new {}
+
+  /// Resources to add to the JAR on top of those its source sets ship; same shape as a source
+  /// set's own, including the in-place `new { from = …; into = … }` form.
+  resources: Listing<sources.ResourceEntry> = new {
+    default = (_) -> new sources.ResourceRoot { from = "" }
+  }
+
+  /// Attributes of the JAR's manifest, over those from [manifestFile] and the defaults.
+  manifest: Mapping<JarManifestKey, JarManifestValue> = new {}
+
+  /// A `MANIFEST.MF` whose attributes the JAR's manifest takes, relative to the project root.
+  manifestFile: common.FilePath?
+
+  /// Entries to leave out: a pattern holding `/`, `*`, `?`, `[` or `]` is a path glob, and a dotted name is
+  /// a package and its subpackages.
+  excludes: Listing<String> = new {}
+
+  /// Compression, default attributes and main class.
+  options: JarOptions = new {}
+}
+
+/// A JAR of the project's source files.
+open class SourceJar extends artifacts.Artifact {
+  /// Which source sets to package sources from; empty takes every non-test source set.
+  sources: Listing<sources.SourceSetName> = new {}
+
+  /// Suffix of the file name before `.jar`, and the classifier it publishes under; absent is `sources`.
+  classifier: String?
+
+  /// Path globs to leave out, relative to each source root.
+  excludes: Listing<String> = new {}
+
+  /// Has no effect; leave files out with [excludes].
+  includes: Listing<String> = new {}
+}
+
+/// Which tool generates a [JavadocJar]'s documentation.
+///
+/// - `auto`: Dokka when the documented sources include Kotlin, `javadoc` otherwise.
+/// - `javadoc`: the JDK's `javadoc`, which documents only the Java sources.
+/// - `dokka`: Dokka, which documents Kotlin and Java alike.
+typealias JavadocGenerator = "auto" | "javadoc" | "dokka"
+
+/// Doclet that renders the documentation when `javadoc` generates it.
+///
+/// - `elide`: Elide's doclet: searchable HTML with a Markdown twin of each page, `llms.txt` and a
+///   JSON model of the API.
+/// - `standard`: the JDK's standard doclet.
+typealias JavadocDoclet = "elide" | "standard"
+
+/// A JAR of documentation generated from the project's sources.
+open class JavadocJar extends artifacts.Artifact {
+  /// Which source sets to document; empty takes every non-test source set.
+  sources: Listing<sources.SourceSetName> = new {}
+
+  /// Packages grouped on the overview page, by the title of each group.
+  groups: Mapping<String, Listing<String>> = new {}
+
+  /// URLs of other documentation that types link to.
+  links: Listing<String> = new {}
+
+  /// Packages to leave undocumented.
+  excludes: Listing<String> = new {}
+
+  /// Title of the browser window. Applies when `javadoc` generates the documentation.
+  windowTitle: String?
+
+  /// Title of the overview page. Applies when `javadoc` generates the documentation.
+  docTitle: String?
+
+  /// Tool that generates the documentation; `auto` picks Dokka when the sources include Kotlin.
+  generator: JavadocGenerator = "auto"
+
+  /// Doclet that renders the documentation when `javadoc` generates it; Dokka does not use one.
+  doclet: JavadocDoclet = "elide"
+}
+
+/// Archive formats a JVM application distribution can be packaged as.
+typealias ApplicationArchive = "zip" | "tar"
+
+/// Name of an application distribution: a file name that also names a directory, so the two
+/// relative path names are out — the build wipes and rewrites the directory it resolves to.
+typealias ApplicationName = common.FileName(this != ".", this != "..")
+
+/// A directory within a distribution: `/`-separated segments, none of them `.` or `..`, and never
+/// absolute, so what it names stays inside the tree the archives carry.
+typealias DistributionDirectory = String(
+  matches(Regex(#"^[^\\/:*?"<>|\r\n]+(/[^\\/:*?"<>|\r\n]+)*$"#)),
+  !split("/").contains("."),
+  !split("/").contains("..")
+)
+
+/// Settings of [JvmApplication.options].
+class JvmApplicationOptions {
+  /// Whether to generate the POSIX shell start script.
+  unixStartScript: Boolean = true
+
+  /// Whether to generate the Windows batch start script.
+  windowsStartScript: Boolean = true
+
+  /// Archives to build from the installed distribution, alongside it.
+  archives: Listing<ApplicationArchive> = new {}
+}
+
+/// Describes a runnable, self-contained JVM application.
+///
+/// The artifact installs a distribution tree — start scripts under [executableDir], every runtime
+/// JAR under `lib/` — and, when [JvmApplicationOptions.archives] asks for them, `zip`/`tar.gz`
+/// archives of that tree. This mirrors Gradle's `application` plugin: `installDist`, `startScripts`
+/// and `distZip`/`distTar` in one artifact.
+open class JvmApplication extends artifacts.Artifact {
+  /// JAR artifacts making up the application's own code; empty packages this project's default JAR
+  /// artifacts.
+  from: Listing<artifacts.ArtifactName> = new {}
+
+  /// Name of the application: the distribution directory and the start-script filenames. Defaults
+  /// to the artifact's name.
+  name: ApplicationName?
+
+  /// Main class the start scripts launch. Defaults to the project's `jvm.main`.
+  entrypoint: JvmClass?
+
+  /// JVM options baked into the generated start scripts.
+  defaultJvmArgs: Listing<String> = new {}
+
+  /// Directory within the distribution holding the start scripts.
+  executableDir: DistributionDirectory = "bin"
+
+  /// Extra files copied into the distribution root; same shape as a source set's resources,
+  /// including the in-place `new { from = …; into = … }` form.
+  contents: Listing<sources.ResourceEntry> = new {
+    default = (_) -> new sources.ResourceRoot { from = "" }
+  }
+
+  /// Start scripts and archives of the distribution.
+  options: JvmApplicationOptions = new {}
+}
+
+/// Describes a shadow (fat) JAR: one runnable JAR holding the project's own JARs and the contents
+/// of every runtime dependency JAR, which `java -jar` launches with nothing else on the classpath.
+///
+/// `META-INF/services` files are merged, dependency signatures and module descriptors are dropped,
+/// and the manifest is the project JAR's. Of any other path held by more than one JAR, the first on
+/// the classpath wins.
+open class ShadowJar extends artifacts.Artifact {
+  /// JAR artifacts making up the project's own code; empty packages this project's default JAR
+  /// artifacts.
+  from: Listing<artifacts.ArtifactName> = new {}
+
+  /// Filename for the resulting JAR. Defaults to the artifact's name.
+  name: common.FileName?
+
+  /// Main class written to the manifest. Defaults to the project JAR's own, then `jvm.main`.
+  entrypoint: JvmClass?
+
+  /// Keys and values to add to the JAR's manifest.
+  manifest: Mapping<JarManifestKey, JarManifestValue> = new {}
+
+  /// Patterns naming entries to leave out, spelled as for [Jar.excludes].
+  excludes: Listing<String> = new {}
+}
+
+/// Group, name and classifier shared by the ways of writing a Maven coordinate as values.
+open class MavenCoordinateSpec {
+  /// Group of the coordinate.
+  group: MavenGroup?
+
+  /// Artifact name of the coordinate.
+  name: MavenModule?
+
+  /// Classifier of the coordinate.
+  classifier: String?
+}
+
+/// A Maven package named in an exclusion. A dependency is a [MavenPackage].
+class MavenPackageSpec extends MavenCoordinateSpec {
+  /// Group of the package.
+  group: MavenGroup?
+
+  /// Artifact name of the package.
+  name: MavenModule?
+
+  /// Version of the package; absent matches every version.
+  version: common.PackageVersion?
+
+  /// The whole coordinate, in place of [group] and [name].
+  coordinate: MavenCoordinate?
+}
+
+/// Name of an environment variable.
+typealias EnvironmentVariable = String(matches(Regex(#"[A-Za-z_][A-Za-z0-9_]*"#)))
+
+/// Credentials of a repository to resolve from. A secret is named, never written: the variables
+/// are read when Elide first sends that repository a request, and one that is unset fails naming it.
+class MavenRepositoryCredentials {
+  /// Username, written out. Name it with [usernameEnv] instead when it is a secret.
+  username: String? = null
+
+  /// Environment variable holding the username.
+  usernameEnv: EnvironmentVariable?(this == null || username == null)
+
+  /// Environment variable holding the password or token.
+  passwordEnv: EnvironmentVariable?
+
+  /// NTLM domain; setting either NTLM field selects connection-bound NTLM authentication.
+  ntlmDomain: String? = null
+
+  /// NTLM workstation name, when required by the repository.
+  ntlmWorkstation: String? = null
+}
+
+/// A Maven group a repository serves: a group name, which matches that group alone, or a name
+/// ending in `.*`, which matches the named group and every group beneath it.
+typealias MavenRepositoryGroup = String(matches(Regex(#"[^*\s]+(\.\*)?"#)))
+
+/// A Maven repository to resolve dependencies from.
+class MavenRepositorySpec {
+  /// Descriptive name of the repository.
+  name: String? = null
+
+  /// What the repository holds.
+  description: String? = null
+
+  /// Credentials for this repository; they are sent to it and to no other origin.
+  credentials: MavenRepositoryCredentials = new {}
+
+  /// URL where this repository can be accessed. It carries no credentials.
+  url: common.RepositoryUrl
+
+  /// Groups resolved from this repository. When any are declared the repository is asked for those
+  /// groups only, and those groups are requested from no repository that does not declare them,
+  /// default or not.
+  groups: Listing<MavenRepositoryGroup> = new {}
+}
+
+/// Maven packages can be specified structurally, as coordinate strings, as local JAR paths, or as
+/// artifacts of another project of the same workspace.
+typealias MavenPackageDependency =
+    MavenPackageSpec | MavenCoordinate | common.FilePath | artifacts.ProjectArtifact
+
+/// A Maven repository: its URL, or a [MavenRepositorySpec] with groups or credentials.
+typealias MavenRepository = MavenRepositorySpec | common.RepositoryUrl
+
+/// The local file standing in for a Maven coordinate: `file:` and a path.
+typealias MavenSubstitutionFile = String(matches(Regex(#"file:.+"#)))
+
+/// Coordinate of a project as a library.
+class MavenLibraryCoordinate extends MavenCoordinateSpec
+
+/// Conflict rule for ordinary JVM libraries when nothing fixes the version.
+typealias MavenVersionSelection = "nearest-wins" | "highest-wins"
+
+/// Resolution policy for the Maven graphs of a project: versions, repositories, exclusions and
+/// substitutions. Nothing here adds a dependency.
+class MavenResolutionPolicy {
+  /// The exact version every graph of the project selects for a module, direct or transitive. A
+  /// declaration without a version takes it; one at another version is an error. A workspace
+  /// member sees the root's pins under its own and overrides them by key.
+  pins: Mapping<MavenResolutionModule, MavenResolutionVersion> = new {}
+
+  /// BOMs, in no order. In every graph of the project a BOM versions the declarations of the
+  /// modules it lists that carry no version, and manages transitive requests for them by the
+  /// graph's selection rule; a pin and a declared version come first. A workspace member's BOMs
+  /// are its own and the root's.
+  boms: Listing<MavenBomCoordinate> = new {}
+
+  /// Maven coordinates left out of every graph of the project and off every classpath. A workspace
+  /// member's exclusions are its own: the root's do not reach it.
+  exclusions: Listing<MavenPackageDependency> = new {
+    default = (_) -> new MavenPackageSpec {}
+  }
+
+  /// Local files which stand in for Maven coordinates on every classpath that would carry them.
+  ///
+  /// The coordinate is resolved and downloaded as usual — its version, its place in the graph and
+  /// its transitive dependencies are unchanged — but the artifact handed to compiles, the runtime,
+  /// annotation processors and tests is the file named here. This is how a patched or stripped copy
+  /// of a published artifact is used without dropping the coordinate from the graph.
+  ///
+  /// A key of `group:artifact` matches every version; `group:artifact:version` matches one. A
+  /// value is `file:` and a path, resolved against the directory of the manifest declaring it, and
+  /// a workspace member sees its workspace root's substitutions under its own. A file produced by
+  /// the build needs the task that writes it ordered ahead of whatever reads the classpath.
+  substitutions: Mapping<MavenCoordinate, MavenSubstitutionFile> = new {}
+
+  /// Maven repositories beside the defaults, by ID. A workspace member sees the root's repositories
+  /// under its own; the member's entry wins by ID.
+  repositories: Mapping<String, MavenRepository> = new {
+    default = (repo) -> new MavenRepositorySpec {
+      name = repo
+    }
+  }
+
+  /// Whether to enable default repositories like Maven Central. Defaults to `true`. They are off
+  /// for a workspace member when either the root or the member turns them off.
+  enableDefaultRepositories: Boolean = true
+
+  /// Whether a Kotlin Multiplatform library resolves to the JVM module its Gradle Module Metadata
+  /// names, read from the repository that served its POM. Defaults to `true`; `false` reads every
+  /// library from its POM alone, and `false` in a workspace root does so for every member.
+  gradleMetadata: Boolean = true
+
+  /// Whether Maven resolution is hardened: artifacts download into the project's own repository and
+  /// are copied, the user's `~/.m2` is neither read nor written, and installs behave as under
+  /// `--frozen`. Defaults to `false`; on for a workspace member when either the root or the member
+  /// turns it on. `--no-hardened` turns it off for one command.
+  hardened: Boolean = false
+
+  /// Path to the local Maven repository. A workspace member's wins over the root's.
+  localRepository: common.FilePath?
+
+  /// Which version wins an ordinary JVM library conflict: by default the nearest request, or the
+  /// highest requested version. Set this in a standalone project or workspace root, never a member.
+  versionSelection: MavenVersionSelection?
+}
+
+/// A Maven package built from values: a request of a `dependencies` listing, for a coordinate a
+/// manifest computes instead of writing out.
+class MavenPackage extends deps.StructuredRequest {
+  /// Group of the package.
+  group: MavenGroup(!isEmpty)
+
+  /// Artifact name of the package.
+  name: MavenModule(!isEmpty)
+
+  /// Version; absent, a pin, the workspace root, a graph upstream or a BOM decides it.
+  version: String(!isEmpty)?
+
+  /// Classifier of the artifact.
+  classifier: String(!isEmpty)?
+
+  /// Packaging of the artifact; absent is `jar`.
+  packaging: String(!isEmpty)?
+}
+
+/// Maven group which publishes Spring Boot starters.
+const springBootGroup: MavenGroup = "org.springframework.boot"
+
+/// Artifact-name prefix shared by every Spring Boot starter.
+const springBootStarterPrefix: String = "spring-boot-starter-"
+
+/// Builds a Maven coordinate from a group, artifact-name prefix, simple name, and version.
+///
+/// Shared by dependency recipes (currently [SpringBoot]). The [MavenCoordinate]
+/// return type re-validates the assembled string, so a malformed template fails at manifest eval
+/// rather than downstream during resolution.
+const function familyCoordinate(
+  group: MavenGroup,
+  prefix: String,
+  name: String,
+  version: common.PackageVersion
+): MavenCoordinate = "\(group):\(prefix)\(name):\(version)"
+
+/// Recipe for Spring Boot starters: an entry of a `dependencies` listing.
+///
+/// Starters follow the fixed convention `org.springframework.boot:spring-boot-starter-<name>`, so
+/// only the simple name is declared here. Artifacts which do not follow it — `spring-boot-devtools`,
+/// or anything in the `org.springframework` group — are declared as ordinary `maven:` entries.
+class SpringBoot extends deps.DependencyRecipe {
+  /// Spring Boot version. Starters are versioned by Spring Boot, not by Spring Framework.
+  version: common.PackageVersion
+
+  /// Starters every run reaches.
+  starter: Listing<SpringStarterName> = new {}
+
+  /// Starters host test runs reach.
+  testStarter: Listing<SpringStarterName> = new {}
+
+  /// Expanded library coordinates; consumed by the manifest reader.
+  fixed libraries: Listing<MavenCoordinate> = new {
+    for (name in starter) {
+      familyCoordinate(springBootGroup, springBootStarterPrefix, name, version)
+    }
+  }
+
+  /// Expanded host-test coordinates; consumed by the manifest reader.
+  fixed hostTestLibraries: Listing<MavenCoordinate> = new {
+    for (name in testStarter) {
+      familyCoordinate(springBootGroup, springBootStarterPrefix, name, version)
+    }
+  }
+}
+
+/// Recipe for Micronaut core modules, all versioned with Micronaut Core (not the platform BOM),
+/// and the matching annotation processor: an entry of a `dependencies` listing.
+class Micronaut extends deps.DependencyRecipe {
+  /// Micronaut Core version.
+  version: common.PackageVersion
+
+  /// Modules every run reaches, by the name after `micronaut-`.
+  modules: Listing<SpringStarterName> = new {}
+
+  /// Modules host test runs reach, by the name after `micronaut-`.
+  testModules: Listing<SpringStarterName> = new {}
+
+  /// Expanded library coordinates; consumed by the manifest reader.
+  fixed libraries: Listing<MavenCoordinate> = new {
+    for (name in modules) {
+      familyCoordinate("io.micronaut", "micronaut-", name, version)
+    }
+  }
+
+  /// Expanded host-test coordinates; consumed by the manifest reader.
+  fixed hostTestLibraries: Listing<MavenCoordinate> = new {
+    for (name in testModules) {
+      familyCoordinate("io.micronaut", "micronaut-", name, version)
+    }
+  }
+
+  /// Expanded annotation processor coordinates; consumed by the manifest reader.
+  fixed processors: Listing<MavenCoordinate> = new {
+    "io.micronaut:micronaut-inject-java:\(version)"
+  }
+}
+
+/// Optional application configuration, rendered by Pkl without a framework-specific key allowlist.
+class MicronautConfiguration {
+  /// JSON-compatible application properties, including nested objects and listings.
+  /// @schema ignore
+  config: Dynamic = new {}
+
+  /// Rendered classpath resource. Elide supplies the matching Micronaut Jackson Core loader.
+  fixed applicationJson: String = (new JsonRenderer {}).renderValue(config)
+}
+
+/// Settings of `jvm.features`: what Elide adds to JVM projects.
+class JvmFeatures {
+  /// Whether test source sets get JUnit without declaring it.
+  testing: Boolean = true
+
+  /// Has no effect.
+  automodules: Boolean = true
+
+  /// Provide GraalVM SDK APIs (`org.graalvm.nativeimage`, `word`, `collections`) at compile time.
+  graalvm: Boolean = false
+}
+
+/// Settings of `jvm.java`.
+class JavaLanguage {
+  /// Java release the sources are written for, as `javac --source` takes it.
+  source: JvmTarget = "auto"
+
+  /// Java release to compile against and for, as `javac --release` takes it.
+  release: JvmTarget = "auto"
+
+  /// Compiler, flags and Error Prone.
+  compiler: _java.JavaCompiler = new {}
+
+  /// Java compiler settings for individual source sets, keyed by source set name; each layers over
+  /// the settings above for that source set alone.
+  sourceSets: Mapping<sources.SourceSetName, JavaSourceSetSettings> = new {}
+
+  /// Named C header groups; each is selected by one source set or explicitly by the CLI.
+  bindings: Mapping<String, _java.JavaNativeBinding> = new {}
+}
+
+/// Java compiler settings for one source set, layered over the project's `jvm.java` settings.
+class JavaSourceSetSettings {
+  /// The release version for this source set; `"auto"` keeps the project's `jvm.java.release`.
+  release: JvmTarget = "auto"
+
+  /// Flags passed to the Java compiler after the project's `jvm.java.compiler.flags`.
+  flags: Listing<String> = new {}
+
+  /// Named binding groups owned by this source set; dependents inherit their classes.
+  bindings: Listing<String> = new {}
+}
+
+/// Settings of the `jvm` block.
+class JvmSettings {
+  /// Optional generated application.json; omit to supply configuration through resources.
+  micronaut: MicronautConfiguration?
+
+  /// Main class of the project, which `elide run`, JARs, applications and native images start.
+  main: JvmClass? = null
+
+  /// Java release compiled classes run on.
+  target: JvmTarget = "auto"
+
+  /// Java home for external compilers and forked JVMs; absent takes Elide's own.
+  javaHome: String? = null
+
+  /// Whether external JVM runs launch `bali` from `PATH` in place of `java`.
+  preferBali: Boolean = false
+
+  /// What Elide adds to the project's classpaths.
+  features: JvmFeatures = new {}
+
+  /// Java releases, compiler and header bindings.
+  java: JavaLanguage = new {}
+
+  /// JVM flags for `elide run`, tests and start scripts, such as `-Xmx512m`.
+  flags: Listing<String> = new {}
+
+  /// System properties (`-D<name>=<value>`), set wherever [flags] apply.
+  defs: Mapping<String, String> = new {}
+
+  /// Whether classes carry debug information (`-g`).
+  debug: Boolean = true
+}
+
+/// A JAR of this project's classes and resources.
+function jar(): Jar = new {}
+
+/// A JAR of this project's sources.
+function sourceJar(): SourceJar = new {}
+
+/// A JAR of this project's generated documentation.
+function javadocJar(): JavadocJar = new {}
+
+/// A runnable application distribution.
+function application(): JvmApplication = new {}
+
+/// One runnable JAR holding the project and its runtime dependencies.
+function shadowJar(): ShadowJar = new {}
+
+/// The Maven repository at [address].
+function repository(address: common.RepositoryUrl): MavenRepositorySpec = new { url = address }
+
+/// The Maven package [groupId]`:`[artifactId]; amend it with a version, classifier or packaging.
+function package(groupId: MavenGroup(!isEmpty), artifactId: MavenModule(!isEmpty)): MavenPackage = new {
+  group = groupId
+  name = artifactId
+}
+
+/// Recipe: Spring Boot at [release]; amend it with the starters.
+function springBoot(release: common.PackageVersion): SpringBoot = new { version = release }
+
+/// Recipe: Micronaut Core at [release]; amend it with the modules.
+function micronaut(release: common.PackageVersion): Micronaut = new { version = release }

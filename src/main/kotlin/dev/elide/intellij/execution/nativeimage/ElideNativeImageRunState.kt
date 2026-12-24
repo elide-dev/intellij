@@ -12,6 +12,7 @@
  */
 package dev.elide.intellij.execution.nativeimage
 
+import dev.elide.intellij.execution.report.ElideReportLinkFilter
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.process.KillableColoredProcessHandler
 import com.intellij.execution.process.ProcessHandler
@@ -34,7 +35,10 @@ class ElideNativeImageRunState(
   init {
     // a native program still prints source locations — a stack trace of the image, a message of its own — and they
     // are resolved against the project the image was built from, like every other Elide run's
-    projectRoot()?.let { root -> consoleBuilder.addFilter(ElideSourceLinkFilter(environment.project, root)) }
+    projectRoot()?.let { root ->
+      consoleBuilder.addFilter(ElideSourceLinkFilter(environment.project, root))
+      consoleBuilder.addFilter(ElideReportLinkFilter(root))
+    }
   }
 
   override fun startProcess(): ProcessHandler {

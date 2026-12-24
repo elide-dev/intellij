@@ -1,80 +1,90 @@
-/// Describes an Elide project and its dependencies, build, distribution, and runtime configuration.
+/// The project manifest. An `elide.pkl` amends this module; the others are imported beside it.
+///
+/// ```
+/// amends "elide:project.pkl"
+///
+/// import "elide:jvm.pkl" as Jvm
+///
+/// name = "shop"
+/// dependencies { "maven:com.google.code.gson:gson:2.13.1" }
+/// artifacts { ["jar"] = Jvm.jar() }
+/// ```
 @ModuleInfo { minPklVersion = "0.28.1" }
 module elide.project
 
 import "pkl:semver" as _semver
-import "Android.pkl" as _android
-import "Artifacts.pkl" as _artifacts
-import "Base.pkl" as _common
-import "Coverage.pkl" as _coverage
-import "Dev.pkl" as _dev
-import "Engine.pkl" as _engine
-import "JavaScript.pkl" as _js
-import "Jvm.pkl" as _jvm
-import "Kotlin.pkl" as _kotlin
-import "NativeImage.pkl" as _nativeImage
-import "OpenTelemetry.pkl" as _otel
-import "Publishing.pkl" as _publishing
-import "Sources.pkl" as _srcs
-import "Testing.pkl" as _testing
-import "Toolchain.pkl" as _toolchain
-import "Web.pkl" as _web
+import "android.pkl" as _android
+import "artifacts.pkl" as _artifacts
+import "ios.pkl" as _ios
+import "base.pkl" as _common
+import "dependencies.pkl" as _deps
+import "coverage.pkl" as _coverage
+import "dev.pkl" as _dev
+import "engine.pkl" as _engine
+import "flags.pkl" as _flags
+import "javascript.pkl" as _js
+import "jvm.pkl" as _jvm
+import "kotlin.pkl" as _kotlin
+import "nativeimage.pkl" as _nativeImage
+import "opentelemetry.pkl" as _otel
+import "publishing.pkl" as _publishing
+import "sources.pkl" as _srcs
+import "testing.pkl" as _testing
+import "toolchain.pkl" as _toolchain
+import "web.pkl" as _web
 
-/// Name of a script within the project's configuration.
+/// Name `elide run <name>` runs a script by.
 typealias ScriptName = String
 
-/// Entrypoint definition.
+/// Files `elide run` runs when it is given none.
 typealias Entrypoint = Listing<_common.FilePath>
 
-/// A feature set grouping build tasks and other capabilities.
+/// A language, by the name of its feature set.
 typealias FeatureSet = "kotlin" | "java" | "js"
 
-/// A name for the project.
+/// Name of the project; artifacts, packages and sibling projects refer to it.
 name: String?
 
-/// Version of the project.
+/// Version of the project, which packages and archives carry.
 version: String?
 
-/// Optional description for the project, displayed when published as a package.
+/// What the project is, written into the packages it publishes.
 description: String?
 
-/// Relative path to the source file evaluated by the runtime on startup.
+/// Files `elide run` runs when it is given none, relative to the project root.
 entrypoint: Entrypoint?
 
-/// A script entry: a shell command, a path to a file to run, or a plain string.
+/// Shell command a script runs.
 typealias ScriptValue = _common.ShellCommand
 
-/// Script mappings; each entry is a name and a script to run.
+/// Shell commands by name, which `elide run <name>` runs.
 scripts: Mapping<ScriptName, ScriptValue> = new {}
 
-/// Where a build extension comes from: a path relative to the project root, or `scheme:rest`
-/// naming something to fetch.
+/// Where a build extension comes from: a tagged string, as a dependency request is written.
 ///
-/// A path names a JavaScript or TypeScript module whose default export declares build tasks, or a
-/// `.elx` package carrying one. The three schemes fetch exactly one of those:
-///
+/// - `file:tools/tasks.ts` names a JavaScript or TypeScript module whose default export declares
+///   build tasks, or a `.elx` package carrying one, by a path relative to the project root.
 /// - `url:https://…/tasks.elx` downloads the file the URL names.
 /// - `npm:@scope/tasks@1.2.3` resolves a package tarball through the npm registry.
-/// - `maven:group:artifact:1.2.3` resolves one artifact against the `maven.repositories` this
-///   manifest configures, with the usual `[:packaging[:classifier]]` in between.
+/// - `maven:group:artifact:1.2.3` resolves one artifact against the repositories of
+///   `dependencyResolution.maven`, with the usual `[:packaging[:classifier]]` in between.
 ///
-/// A remote version must be pinned to one exact release; ranges, dist-tags and `-SNAPSHOT` are
-/// rejected. Only those three schemes are reserved, so anything else is a path.
-typealias BuildExtensionSource = _common.FilePath
+/// The tag is the text before the first colon, in lowercase exactly. A fetched source names one
+/// exact release; ranges, dist-tags and `-SNAPSHOT` are rejected.
+typealias BuildExtensionSource = String
 
-/// The three schemes a build extension may be fetched over; anything else is a path.
-const local extensionSchemes: List<String> = List("url", "npm", "maven")
+/// The four tags a build extension source may carry.
+const local extensionTags: List<String> = List("file", "url", "npm", "maven")
 
-/// The scheme [value] opens with, folded to lowercase, or the whole value when it names none.
-///
-/// A scheme is case-insensitive (RFC 3986 §3.1) and `ExtensionOrigins.parse` reads it that way, so
-/// `NPM:tasks@1.0.0` must not be a path here while it is a fetch there. Only the scheme is folded.
-const local function extensionScheme(value: String): String =
-  value.split(":").first.toLowerCase()
+/// The tags Elide fetches a build extension over.
+const local fetchedExtensionTags: List<String> = List("url", "npm", "maven")
+
+/// The text [value] holds before its first colon, or the whole value when it holds none.
+const local function extensionTag(value: String): String = value.split(":").first
 
 /// True when [value] names something Elide fetches rather than a file under the project.
 const local function isFetchedExtension(value: String): Boolean =
-  extensionSchemes.contains(extensionScheme(value))
+  fetchedExtensionTags.contains(extensionTag(value))
 
 /// An absolute `http`/`https` URL naming a host, matched as `URI` reads a scheme.
 const local _httpUrl: Regex = Regex(#"(?i)https?://[^/?#]+(?:[/?#].*)?"#)
@@ -89,23 +99,23 @@ const local function _pinsNpmVersion(rest: String): Boolean =
 const local function _pinsMavenVersion(rest: String): Boolean =
   let (parts = rest.split(":")) parts.length >= 3 && parts.every((part) -> !part.isEmpty)
 
-/// True when [value] names a file or one of the fetchable schemes, spelled out far enough to
-/// resolve.
+/// True when [value] carries one of the four tags, spelled out far enough to resolve.
 ///
-/// Each scheme check tests the component, not just its separator: a source that parses here and
+/// Each tag check tests the component, not just its separator: a source that parses here and
 /// fails at fetch time gives the author the wrong error in the wrong phase.
 const local function isExtensionSource(value: String): Boolean =
-  let (scheme = extensionScheme(value))
-    if (!extensionSchemes.contains(scheme)) true
+  let (tag = extensionTag(value))
+    if (!value.contains(":") || !extensionTags.contains(tag))
+      throw("Build extension '\(value)' does not say where it comes from. Write a file of the project as `file:\(value)`; a fetched source is `url:https://…`, `npm:package@1.2.3` or `maven:group:artifact:1.2.3`, the tag in lowercase.")
     else
-      let (rest = value.drop(scheme.length + 1))
+      let (rest = value.drop(tag.length + 1))
         if (rest.isEmpty)
-          throw("Build extension '\(value)' names a \(scheme) source but does not say which one.")
-        else if (scheme == "url" && !rest.matches(_httpUrl))
+          throw("Build extension '\(value)' names a \(tag) source but does not say which one.")
+        else if (tag == "url" && !rest.matches(_httpUrl))
           throw("Build extension '\(value)' must name an absolute http or https URL.")
-        else if (scheme == "npm" && !_pinsNpmVersion(rest))
+        else if (tag == "npm" && !_pinsNpmVersion(rest))
           throw("Build extension '\(value)' must pin a version: npm:package@1.2.3.")
-        else if (scheme == "maven" && !_pinsMavenVersion(rest))
+        else if (tag == "maven" && !_pinsMavenVersion(rest))
           throw("Build extension '\(value)' must pin a version: maven:group:artifact:1.2.3.")
         else true
 
@@ -126,9 +136,14 @@ const local function isPinnableSource(source: String): Boolean =
   if (isFetchedExtension(source)) true
   else
     throw("""
-      Build extension '\(source)' is a path under the project, whose bytes are already whatever the
+      Build extension '\(source)' is a file of the project, whose bytes are already whatever the
       tree holds. Drop `integrity`, or name a `url:`, `npm:` or `maven:` source.
       """)
+
+/// True when [from] is an `npm:` source, the only kind fetched from a registry a manifest names.
+const local function isNpmSource(from: String): Boolean =
+  if (extensionTag(from) == "npm") true
+  else throw("Only an `npm:` build extension takes a `registry`.")
 
 /// Deepest a free-form configuration value may nest.
 ///
@@ -215,9 +230,10 @@ const local function isFreeFormConfig(value: Object): Boolean =
 
 /// A build extension declared together with the settings it reads.
 class ExtensionSpec {
-  /// Where the extension module or archive comes from: a path relative to the project root, or a
-  /// `url:`, `npm:` or `maven:` source Elide fetches. A path may not resolve outside the project
-  /// root, or outside the workspace root when this project is a workspace member.
+  /// Where the extension module or archive comes from: a `file:` path relative to the project
+  /// root, or a `url:`, `npm:` or `maven:` source Elide fetches. A `file:` path may not resolve
+  /// outside the project root, or outside the workspace root when this project is a workspace
+  /// member.
   from: BuildExtensionSource(!isEmpty, isExtensionSource(this))
 
   /// Digest the fetched bytes must match, spelled as Subresource Integrity: `sha256-<base64>` or
@@ -230,6 +246,10 @@ class ExtensionSpec {
   ///
   /// Only a fetched source can be pinned.
   integrity: String(isIntegrityPin(this), isPinnableSource(from))?
+
+  /// Registry an `npm:` extension is fetched from; absent takes Elide's `npm.pkg.st` proxy, or
+  /// `ELIDE_PKGST_NPM_ENDPOINT` when set.
+  registry: String(!isEmpty, isNpmSource(from))?
 
   /// Settings for this extension, carried through the manifest unchanged; the extension reads
   /// this block as `ctx.config`.
@@ -260,9 +280,9 @@ const local function isDistinctExtensions(entries: Listing<BuildExtension>): Boo
 /// build's extension API, or a `.elx` package carrying one. The tasks it declares join the
 /// project's task graph alongside Elide's own.
 ///
-/// An entry is a path relative to the project root — which it may not resolve outside of, nor
-/// outside the workspace root when this project is a member — or a [BuildExtensionSource] Elide
-/// fetches and caches: a `url:`, an `npm:` package or a `maven:` artifact.
+/// An entry is a [BuildExtensionSource]: a `file:` path relative to the project root — which it
+/// may not resolve outside of, nor outside the workspace root when this project is a member — or
+/// a source Elide fetches and caches: a `url:`, an `npm:` package or a `maven:` artifact.
 ///
 /// An entry that takes settings is amended in place; the settings reach that extension alone. A
 /// fetched entry may also pin the digest of the bytes it expects ([ExtensionSpec.integrity]).
@@ -275,14 +295,14 @@ const local function isDistinctExtensions(entries: Listing<BuildExtension>): Boo
 /// import "tools/Codegen.pkl"
 ///
 /// extensions {
-///   "tools/lint.ts"
-///   "tools/codegen.js"
-///   "tools/checks.elx"
+///   "file:tools/lint.ts"
+///   "file:tools/codegen.js"
+///   "file:tools/checks.elx"
 ///   "npm:@acme/build-tasks@1.4.0"
 ///   "maven:com.acme:build-tasks:1.4.0"
 ///   "url:https://downloads.example.com/protoc-tasks-1.4.0.elx"
 ///   new {
-///     from = "tools/protoc.ts"
+///     from = "file:tools/protoc.ts"
 ///     config {
 ///       version = "25.1"
 ///       plugins = new Listing { "grpc" }
@@ -343,12 +363,8 @@ class ElideInfo {
 ///
 /// ```
 /// dependencies {
-///   maven {
-///     packages {
-///       when (module.build.flags.bool("EXTRA")) {
-///         "com.example:extra:1.0.0"
-///       }
-///     }
+///   when (module.build.flags.bool("EXTRA")) {
+///     "maven:com.example:extra:1.0.0"
 ///   }
 /// }
 /// ```
@@ -440,6 +456,10 @@ class BuildInfo {
 
   /// Build flags passed for this invocation.
   flags: BuildFlags
+
+  /// Absolute path of the directory holding this manifest, whatever directory Elide runs from;
+  /// `null` when the manifest is not evaluated from a file.
+  projectDir: String?
 }
 
 /// Names of the build flags passed for this invocation. Each occurrence's value is carried in its
@@ -463,6 +483,8 @@ local function flagValues(name: String): List<String> =
 fixed build: BuildInfo = new {
   manifestVersion = read?("prop:elide.build.state.manifestVersion")?.toInt() ?? 1
 
+  projectDir = read?("prop:elide.build.state.projectDir")
+
   flags = new {
     all {
       for (name in flagNames) {
@@ -485,54 +507,50 @@ fixed elide: ElideInfo = new {
 // ------ Dependencies ----------------------------------------------------------------------------------------------
 //
 
-/// NPM package dependency specifier, such as `react@19.0.0` or `@scope/package@1.0.0`.
-typealias NpmPackageDependency = String
-
-/// PyPI package dependency specifier, such as `six==1.17.0` or `requests>=2`.
-typealias PypiPackageDependency = String
-
-/// Configuration for NPM dependency resolution.
-class NpmDependencies {
-  /// A list of NPM packages to install for this project.
-  packages: Listing<NpmPackageDependency> = new {}
-
-  /// A list of NPM packages to make available at dev-time only.
-  devPackages: Listing<NpmPackageDependency> = new {}
-
-  /// Registry `npm:` build extensions are fetched from; defaults to Elide's `npm.pkg.st` proxy, or
-  /// to `ELIDE_PKGST_NPM_ENDPOINT` when that is set. NPM package dependencies do not read it.
-  registry: String?
+/// What the project depends on: one listing, the same a source set writes in its own
+/// `dependencies`. An entry is one of:
+///
+/// - a tagged string: `"maven:group:artifact:version"`, `"file:libs/x.jar"`,
+///   `"url:https://host/libs/x.jar"`, `"github:owner/repo#v1.2.3"`, `"npm:name@range"` or
+///   `"pypi:requirement"`;
+/// - a `Jvm.MavenPackage`, a Maven coordinate built from values;
+/// - a `project("…")` reference to what another project of the same workspace builds;
+/// - a helper call of `elide:dependencies.pkl`, `deps.compileOnly(…)`, whose requests share a use
+///   (`deps.modulePath`, `deps.compileOnly`, `deps.runtimeOnly`, `deps.annotationProcessor`,
+///   `deps.kotlinCompilerPlugin`, `deps.rewriteRecipe`, `deps.npmDev`, `deps.pythonExtra("name", …)`) and a
+///   selection of the runs they reach (`deps.hostTests`, `deps.instrumentedTests`,
+///   `deps.nativeCompilations`, `deps.tests`);
+/// - a recipe: `Jvm.SpringBoot`, `Jvm.Micronaut`, or an Android one (`Android.androidx(…)`);
+/// - an `Ios.SwiftPackage`: a Swift package Xcode resolves, in a project declaring `ios`. On the
+///   project's listing or an iOS source set's holding Swift, never in a group.
+///
+/// A project-owned entry reaches every source set of the project, narrowed by its selection.
+///
+/// ```
+/// import "elide:dependencies.pkl" as deps
+///
+/// dependencies {
+///   "maven:org.slf4j:slf4j-api:2.0.17"
+///   "npm:marked@^15"
+///   deps.hostTests("maven:org.assertj:assertj-core:3.27.3")
+///   deps.hostTests.runtimeOnly("maven:org.junit.platform:junit-platform-launcher:1.13.4")
+/// }
+/// ```
+dependencies: Listing<_deps.DependencyEntry>(_deps.isProjectListing(this, "dependencies")) = new {
+  default = (_) ->
+    throw("""
+      A dependency entry is a tagged string, `project("…")`, a typed request or a `deps.…(…)` call. Import "elide:dependencies.pkl" as deps for the helpers.
+      """)
 }
 
-/// Configuration for PyPI dependency resolution.
-class PypiDependencies {
-  /// A list of PyPI packages to install for this project.
-  packages: Listing<PypiPackageDependency> = new {}
-
-  /// Optional PyPI dependency groups.
-  optionalPackages: Mapping<String, Listing<PypiPackageDependency>> = new {}
+/// Resolution policy by provider; `maven` is the one defined.
+class DependencyResolution {
+  /// Versions, repositories, exclusions and substitutions for Maven graphs.
+  maven: _jvm.MavenResolutionPolicy = new {}
 }
 
-/// Dependency resolution configuration.
-class Dependencies {
-  /// Configure JVM dependencies using Maven.
-  maven: _jvm.MavenDependencies = new {}
-
-  /// Configure JavaScript dependencies using NPM.
-  npm: NpmDependencies = new {}
-
-  /// Configure Python dependencies using PyPI.
-  pypi: PypiDependencies = new {}
-
-  /// Configure Spring Boot starters; expands into `maven` at manifest parse time.
-  spring: _jvm.SpringDependencies?
-
-  /// Micronaut core modules and the matching annotation processor.
-  micronaut: _jvm.MicronautDependencies?
-}
-
-/// Dependency resolution configuration.
-dependencies: Dependencies = new {}
+/// How dependencies resolve: policy, never a dependency.
+dependencyResolution: DependencyResolution = new {}
 
 /// Reference to what another project of the same workspace builds: `project("core")` is the
 /// artifact project `core` declares, and `project("core").artifact("fat")` picks one of several.
@@ -547,17 +565,13 @@ dependencies: Dependencies = new {}
 /// local core = project("core")
 ///
 /// dependencies {
-///   maven {
-///     packages {
-///       core
-///     }
-///   }
+///   core
 /// }
 /// ```
 ///
 /// Declaring the reference in place takes the qualified call, `module.project("core")`, and the
 /// underlying `Artifacts.ProjectArtifact` can be constructed by hand after
-/// `import "elide:Artifacts.pkl" as Artifacts`.
+/// `import "elide:artifacts.pkl" as Artifacts`.
 const function project(name: _artifacts.ProjectName): _artifacts.ProjectArtifact = new {
   project = name
 }
@@ -566,16 +580,33 @@ const function project(name: _artifacts.ProjectName): _artifacts.ProjectArtifact
 // ------ Configuration ---------------------------------------------------------------------------------------------
 //
 
-/// Configure JVM runtime settings.
+/// JVM settings: main class, Java release, flags and compiler.
 jvm: _jvm.JvmSettings?
 
-/// Configure Kotlin language settings.
+/// Kotlin settings: language version, compiler options, features and toolchain.
 ///
 /// An Android project (one declaring [android]) defaults `kotlinx`, `defaultPlugins` and `reflection`
 /// off: whatever they put on the runtime classpath is dexed into the app, and none of it is something
-/// an Android app is assumed to use. Declaring a feature turns it back on.
+/// an Android app is assumed to use. Declaring a feature turns it back on. It turns `parcelize` on,
+/// and defaults `compilerOptions.jvmTarget` to 17, the bytecode level `d8` and the Android Gradle
+/// Plugin expect.
+///
+/// An iOS project (one declaring [ios] and not [android]) defaults `kotlinx`, `defaultPlugins` and
+/// `reflection` off the same way: Kotlin/Native compiles none of them.
 kotlin: _kotlin.KotlinSettings? =
   if (android != null)
+    new _kotlin.KotlinSettings {
+      compilerOptions {
+        jvmTarget = 17
+      }
+      features {
+        kotlinx = false
+        defaultPlugins = false
+        reflection = false
+        parcelize = true
+      }
+    }
+  else if (ios != null)
     new _kotlin.KotlinSettings {
       features {
         kotlinx = false
@@ -585,20 +616,27 @@ kotlin: _kotlin.KotlinSettings? =
     }
   else Null(new _kotlin.KotlinSettings {})
 
-/// Configure JavaScript language settings.
+/// JavaScript language settings.
 javascript: _js.JavaScriptSettings?
 
-/// Configure the Android SDK this project builds against.
+/// Android settings: SDK, namespace, API levels and devices.
 android: _android.AndroidSettings?
 
-/// Project-wide settings for the Native Image compiler.
+/// iOS settings: bundle identifier, deployment target and simulator.
+ios: _ios.IosSettings?
+
+/// Reachability metadata every native image of the project takes unless its own `options` set it.
 nativeImage: _nativeImage.NativeImageSettings?
 
-/// Configuration for the execution engine.
+/// How many application contexts a server starts.
 engine: _engine.EngineSettings?
 
-/// OpenTelemetry traces, metrics, logs, and profiles; off unless destinations are configured here or in the environment.
+/// OpenTelemetry traces, metrics, logs, and profiles; off unless destinations are configured here or in the
+/// environment.
 opentelemetry: _otel.OpenTelemetrySettings?
+
+/// Feature-flag settings. Flags themselves live in `flags.pcf`.
+flags: _flags.FlagsSettings?
 
 //
 // ------ Structure -------------------------------------------------------------------------------------------------
@@ -609,27 +647,58 @@ opentelemetry: _otel.OpenTelemetrySettings?
 /// Left empty, a project's source sets are the ones its layout implies: `src/main` (or `src`) as
 /// `main`, `src/test` (or `test`) as `test`, with `src/<name>/<language>` roots and
 /// `src/<name>/resources` honored when present. Declaring a name here replaces the convention for
-/// that name; see `elide:Sources.pkl`.
+/// that name; see `elide:sources.pkl`.
 sources: _srcs.Sources = new {
   default = (_) -> new _srcs.SourceSetSpec {}
 }
 
-/// Development settings for this project.
+/// Where the source is hosted, the project's MCP server and editor types.
 dev: _dev.DevSettings = new {}
 
-/// Toolchain settings for this project.
-toolchain: _toolchain.ToolchainSettings = new {}
+/// This project's toolchain: the Elide versions it accepts and the tools Elide downloads, verifies and links
+/// for it, in the order their directories are put on `PATH`.
+///
+/// `["elide"]` is a version or range the running Elide must satisfy; a build under any other fails. Every
+/// other entry is a managed tool at one exact version. Builds, `elide install` and `elide toolchain install`
+/// install them, and the digests of what was downloaded are pinned in the lockfile. Build extensions, JVM
+/// tasks, project scripts and `elide toolchain exec` see them on `PATH`, with their `env` and the project's
+/// `JAVA_HOME`.
+///
+/// `java` is a JDK release, Temurin by default (`21.0.5+11`) or another distribution named before the version
+/// (`oracle-`, `graalvm-`, `graalvm-community-`, `openjdk-`, `zulu-`, as in `zulu-21.0.5`), or `"bundled"` (the
+/// default: the JDK Elide ships) or `"system"` (the environment's `JAVA_HOME`); it is the JDK Elide's JVM tasks
+/// use. `rust` is installed by `rustup`. Workspace members inherit the root's tools; a member's entry wins by name.
+///
+/// ```
+/// toolchain {
+///   ["elide"] = ">=1.6.0"
+///   ["node"] = "24.11.0"
+///   ["bun"] = "1.3.0"
+///   ["java"] = "21.0.5+11"            // Temurin; "zulu-21.0.5"; or "system" / "bundled"
+///   ["rust"] { version = "nightly-2026-10-09"; components { "rust-src" }; targets { "x86_64-unknown-linux-musl" } }
+///   ["github:rhysd/actionlint"] = "1.7.12"
+///   ["github:elide-dev/elide"] { version = "1.6.4+20261116"; tag = "1.6.4+20261116" }
+///   ["protoc"] {
+///     version = "25.1"
+///     platforms {
+///       ["macos-arm64"] { url = "https://example.com/protoc-25.1-osx-aarch_64.zip" }
+///       ["linux-amd64"] { url = "https://example.com/protoc-25.1-linux-x86_64.zip"; integrity = "sha256-…" }
+///     }
+///   }
+/// }
+/// ```
+toolchain: _toolchain.Toolchain = new { default = (_) -> new _toolchain.ToolSettings {} }
 
-/// Artifacts to be produced by this project.
+/// What the project builds, by name: JARs, applications, images, sites and archives.
 artifacts: _artifacts.Artifacts = new {}
 
 /// How `elide publish` publishes this project's artifacts.
 publishing: _publishing.PublishingSettings = new {}
 
-/// Settings which apply to web-based projects and applications.
+/// CSS, HTML and browser settings of the sites and bundles this project builds.
 web: _web.WebSettings? = new {}
 
-/// Settings for testing features
+/// Test reports, and containers the tests share.
 testing: _testing.Testing = new {}
 
 /// Coverage settings for this project, applied to whichever tasks `coverage.scope` names.

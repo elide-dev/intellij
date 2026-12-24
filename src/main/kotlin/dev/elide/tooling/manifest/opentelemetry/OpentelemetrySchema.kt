@@ -32,19 +32,19 @@ import kotlinx.serialization.encoding.encodeStructure
 @SerialName("elide.opentelemetry.ServiceSettings")
 public data class ServiceSettings(
   /**
-   * `service.name`.
+   * Name of the service (`service.name`).
    */
   public val name: String? = null,
   /**
-   * `service.version`.
+   * Version of the service (`service.version`).
    */
   public val version: String? = null,
   /**
-   * `service.namespace`.
+   * Group of services this one belongs to (`service.namespace`).
    */
   public val namespace: String? = null,
   /**
-   * `deployment.environment.name`.
+   * Environment it runs in, such as `production` (`deployment.environment.name`).
    */
   public val environment: String? = null,
 )
@@ -125,7 +125,8 @@ public data class Destination(
    */
   public val region: String? = null,
   /**
-   * Signals to send here; every signal the provider accepts when unset.
+   * Signals to send here. When unset, every signal the provider accepts, except Datadog (metrics and logs) and PostHog
+   * (logs): list `traces` to send those there.
    */
   public val signals: List<Signal>? = null,
   /**
@@ -281,7 +282,7 @@ public data class PropagationSettings(
 )
 
 /**
- * OpenTelemetry settings for this project.
+ * Settings of the `opentelemetry` block.
  */
 @Serializable
 @SerialName("elide.opentelemetry.OpenTelemetrySettings")

@@ -1,0 +1,66 @@
+/// Container images built from a JAR or a native image.
+///
+/// ```
+/// import "elide:container.pkl" as Container
+/// import "elide:jvm.pkl" as Jvm
+///
+/// artifacts {
+///   ["app"] = (Jvm.jar()) { main = "com.example.Main" }
+///   ["image"] = (Container.image()) { from { "app" }; image = "my-app" }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.containers
+
+import "artifacts.pkl" as artifacts
+
+/// Coordinate of an image, tag included or not: `my-app` or `eclipse-temurin:25-jre`.
+typealias ContainerImageCoordinate = String
+
+/// Coordinate of an image without a tag or digest: `ghcr.io/example/my-app`.
+typealias ContainerCoordinate = String
+
+/// Tag of an image, such as `latest` or `1.4.2`.
+typealias ContainerTag = String
+
+/// Coordinate of an image with its tag or digest: `ghcr.io/example/my-app:1.4.2`.
+typealias QualifiedContainerCoordinate = String
+
+/// Digest of an image, such as `sha256:…`.
+typealias ContainerHash = String
+
+/// Where a built image goes.
+///
+/// - `"daemon"`: loaded into the local Docker daemon.
+/// - `"tarball"`: written to a tarball `docker load` reads.
+typealias ContainerOutputMode = "daemon"|"tarball"
+
+/// Manifest format of an image.
+///
+/// - `"oci"`: Open Container Initiative (OCI) image format.
+/// - `"docker"`: Docker image format (Docker Image Manifest V2).
+typealias ContainerFormat = "oci"|"docker"
+
+/// A container image holding a JAR with its runtime dependencies, or a native executable.
+class ContainerImage extends artifacts.Artifact {
+  /// Coordinate the image is built as; absent takes the project's name, else its directory's.
+  image: ContainerImageCoordinate?
+
+  /// Image to build on; absent takes a Java 21 base for a JAR and a static base for a native executable.
+  base: ContainerImageCoordinate?
+
+  /// Additional tags of the image.
+  tags: Listing<ContainerTag> = new {}
+
+  /// Where the image goes.
+  output: ContainerOutputMode = "daemon"
+
+  /// Manifest format the image is written in.
+  format: ContainerFormat = "docker"
+
+  /// The one artifact the image runs: a `Jvm.Jar` or a `NativeImage.NativeImage`.
+  from: Listing<artifacts.ArtifactName> = new {}
+}
+
+/// A container image; amend it with the artifact it runs, [ContainerImage.from].
+function image(): ContainerImage = new {}

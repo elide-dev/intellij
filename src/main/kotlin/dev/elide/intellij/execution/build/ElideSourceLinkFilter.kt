@@ -12,6 +12,7 @@
  */
 package dev.elide.intellij.execution.build
 
+import dev.elide.intellij.execution.report.ElideReportLinkFilter
 import com.intellij.execution.filters.Filter
 import com.intellij.execution.filters.LazyFileHyperlinkInfo
 import com.intellij.openapi.externalSystem.model.task.ExternalSystemTask
@@ -90,5 +91,5 @@ internal fun elideSourceFilters(project: Project, task: ExternalSystemTask): Arr
     return Filter.EMPTY_ARRAY
   }
 
-  return arrayOf(ElideSourceLinkFilter(project, path))
+  return arrayOf(ElideSourceLinkFilter(project, path), ElideReportLinkFilter(path))
 }

@@ -1,0 +1,79 @@
+/// Development settings: where the source is hosted, the project's MCP server and editor types.
+///
+/// ```
+/// import "elide:dev.pkl" as Dev
+///
+/// dev {
+///   mcp { resources { (Dev.mcpResource("docs/ARCHITECTURE.md")) { name = "architecture" } } }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.dev
+
+import "base.pkl" as _common
+
+/// Platform a project's source is hosted on, by name.
+typealias SourcePlatform = "github" | "gitlab" | "bitbucket" | "git" | String
+
+/// Where a project's source is hosted.
+class ProjectSourceSpec {
+  /// Platform the repository is hosted on.
+  platform: SourcePlatform?
+
+  /// Repository on that platform, such as `example/app`.
+  project: String?
+
+  /// Directory of the project within the repository, when it is not the root.
+  subpath: String?
+}
+
+/// A file `elide mcp` serves as a resource.
+class McpResource {
+  /// Path of the file, relative to the project root.
+  path: _common.FilePath
+
+  /// Name clients list the resource under.
+  name: String = ""
+
+  /// What the resource holds, for the clients that list it.
+  description: String = ""
+
+  /// MIME type of the file; absent detects one.
+  mimeType: String?
+}
+
+/// Settings for Model Context Protocol (MCP) servers.
+class McpSettings {
+  /// Files served as resources, beside those Elide serves.
+  resources: Listing<McpResource> = new {}
+
+  /// Whether to register tools that run Elide as a subprocess. `false` removes `elide`, `telemetry/run`,
+  /// `docs/install`, `bundle/run`, `check/run`, `format/run`, `deps/install`, `test/inspect-rerun`, `profile/run` and
+  /// `profile/read`, with the `elide://captures` and `elide://profiles/{captureId}` resource templates. `test/run` then
+  /// requires build `targets`, and `run/file` rejects `sandbox`.
+  registerElide: Boolean = true
+
+  /// MCP tools to leave out of `elide mcp`: exact names (`format/run`) or a namespace prefix (android/\*). A disabled
+  /// tool is absent from `tools/list` and cannot be called.
+  disabledTools: Listing<String> = new {}
+
+  /// Whether to serve the output of `elide project advice` as a resource.
+  advice: Boolean = true
+}
+
+/// Settings of the `dev` block.
+class DevSettings {
+  /// Where the project's source is hosted.
+  source: ProjectSourceSpec?
+
+  /// Settings of the MCP server `elide mcp` runs for this project.
+  mcp: McpSettings?
+
+  /// Whether builds, tests and `elide install` keep the editor types in `.dev/types/` (Elide's TypeScript
+  /// declarations and Python stubs, and the project's flag types) current; on by default. `elide types sync` and
+  /// `elide flags types` write them regardless.
+  types: Boolean?
+}
+
+/// The file at [file], served as an MCP resource.
+function mcpResource(file: _common.FilePath): McpResource = new { path = file }

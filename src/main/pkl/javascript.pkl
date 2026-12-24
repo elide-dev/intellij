@@ -1,0 +1,20 @@
+/// JavaScript language settings.
+///
+/// ```
+/// import "elide:javascript.pkl" as JavaScript
+///
+/// javascript = new JavaScript.JavaScriptSettings { ecma = 2025 }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.javascript
+
+/// An ECMAScript edition: a year from 2015 to 2025, `stable` or `latest`.
+// UInt16, not UInt8: ECMA year levels (2015-2025) exceed UInt8's 255 ceiling, which made the
+// numeric branch unsatisfiable (only "stable"/"latest" validated).
+typealias EcmaStandard = UInt16(isBetween(2015, 2025)) | "stable" | "latest"
+
+/// Settings of the `javascript` block.
+class JavaScriptSettings {
+  /// Edition the project declares. `elide project info` shows it; it does not change how code builds or runs.
+  ecma: EcmaStandard = "stable"
+}

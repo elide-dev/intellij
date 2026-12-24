@@ -126,4 +126,48 @@ class ElideBuildTasksTest {
       tasks.getValue("app:run").options,
     )
   }
+
+  @Test fun `option rows keep their name when the flag column carries its value form`() {
+    val full = """
+      Build script: ./scripts/build.sh
+      3 tasks across 2 projects:
+
+      shop
+        maven-dependencies   Resolve and download Maven dependencies
+          --fresh   Re-download dependencies even if present in the local cache
+          --use-pkgst[=<value>] (or --no-use-pkgst)   Route Maven resolution through the pkg.st edge proxy
+
+      app
+        app:android-debug-app   Install and debug 'app' on a device
+          --device=<value>   Serial number of the device to install on
+          --window (or --no-window) [default: true]   Show the emulator window
+          --define=<value> (repeatable)
+
+        app:jar
+          no options declared
+
+      Extensions:
+        app:tools/ext   acme 1.2.3
+          Does things
+          JavaScript/TypeScript module · Apache-2.0
+          tasks: app:package-ext, app:verify-ext
+
+        tools/bare
+          JavaScript/TypeScript module
+          declares no tasks
+
+      Global options:
+        --no-cache   Disable the build cache for this run
+        --workers=<value> [default: 4]   How many tasks the build may run at once
+    """.trimIndent()
+    val tasks = ElideBuildTasks.parse(full).associateBy { it.name }
+    assertEquals(listOf("maven-dependencies", "app:android-debug-app", "app:jar"), tasks.keys.toList())
+    assertEquals(listOf("--fresh", "--use-pkgst"), tasks.getValue("maven-dependencies").options.map { it.option })
+    assertEquals(
+      listOf("--device", "--window", "--define"),
+      tasks.getValue("app:android-debug-app").options.map { it.option },
+    )
+    assertEquals("Show the emulator window", tasks.getValue("app:android-debug-app").options[1].description)
+  }
+
 }

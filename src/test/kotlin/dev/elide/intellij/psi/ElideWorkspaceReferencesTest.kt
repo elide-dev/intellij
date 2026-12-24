@@ -521,9 +521,9 @@ ${members.joinToString("\n") { "          \"$it\"" }}
     private fun manifest(declarations: String = "", artifacts: String = ""): String = """
       amends "elide:project.pkl"
 
-      import "elide:Artifacts.pkl" as Artifacts
-      import "elide:Jvm.pkl" as Jvm
-      import "elide:NativeImage.pkl" as NativeImage
+      import "elide:artifacts.pkl" as Artifacts
+      import "elide:jvm.pkl" as Jvm
+      import "elide:nativeimage.pkl" as NativeImage
 
       $declarations
 
@@ -535,15 +535,15 @@ ${members.joinToString("\n") { "          \"$it\"" }}
     /** The `cli` member, with [prelude] above its declarations and [dependency] as its single package. */
     private fun member(
       prelude: String = "",
-      dependency: String = "\"com.google.guava:guava\"",
+      dependency: String = "\"maven:com.google.guava:guava\"",
       artifacts: String = "",
       sources: String = "",
     ): String = """
       amends "elide:project.pkl"
 
-      import "elide:Artifacts.pkl" as Artifacts
-      import "elide:Jvm.pkl" as Jvm
-      import "elide:NativeImage.pkl" as NativeImage
+      import "elide:artifacts.pkl" as Artifacts
+      import "elide:jvm.pkl" as Jvm
+      import "elide:nativeimage.pkl" as NativeImage
 
       ${prelude.trimIndent()}
 
@@ -554,11 +554,7 @@ ${members.joinToString("\n") { "          \"$it\"" }}
       }
 
       dependencies {
-        maven {
-          packages {
-            $dependency
-          }
-        }
+        $dependency
       }
 
       artifacts {

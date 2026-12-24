@@ -11,13 +11,13 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Declares an Elide build extension, packaged as an `.elx` archive.
+ * A build extension, packaged as an `.elx` archive.
  */
 @Serializable
 @SerialName("elide.extensions.ExtensionArchive")
 public data class ExtensionArchive(
   /**
-   * Other artifacts this artifact depends on.
+   * Artifacts of this project to build before this one.
    */
   override val dependsOn: List<String> = emptyList(),
   /**

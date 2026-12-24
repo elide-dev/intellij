@@ -13,11 +13,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Abstract type specifying a test report.
+ * A test report in one format.
  */
 public interface TestReport {
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   public val name: String
 }
@@ -29,13 +29,13 @@ public interface TestReport {
 @SerialName("elide.testing.XmlTestReport")
 public data class XmlTestReport(
   /**
-   * Name for this report; typically the format name by default.
+   * Name of the report; its format's unless set.
    */
   override val name: String,
 ) : TestReport
 
 /**
- * DSL root type where test settings and configuration are mounted.
+ * Settings of the `testing` block.
  */
 @Serializable
 @SerialName("elide.testing.Testing")

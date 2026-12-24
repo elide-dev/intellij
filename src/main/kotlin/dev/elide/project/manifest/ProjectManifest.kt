@@ -20,7 +20,18 @@ import dev.elide.tooling.manifest.jvm.Jar
 import dev.elide.tooling.manifest.sources.ResourceEntry
 import dev.elide.tooling.manifest.sources.ResourceRoot
 import dev.elide.tooling.manifest.jvm.JvmTargetLevel
-import dev.elide.tooling.manifest.jvm.MavenPackageDependency
+import dev.elide.tooling.manifest.artifacts.Archive
+import dev.elide.tooling.manifest.artifacts.Sbom
+import dev.elide.tooling.manifest.dependencies.DependencyEntry
+import dev.elide.tooling.manifest.dependencies.DependencyGroup
+import dev.elide.tooling.manifest.dependencies.DependencyRequest
+import dev.elide.tooling.manifest.dependencies.DependencySelectionKind
+import dev.elide.tooling.manifest.dependencies.DependencyUseKind
+import dev.elide.tooling.manifest.ios.IosTarget
+import dev.elide.tooling.manifest.kotlin.Framework
+import dev.elide.tooling.manifest.kotlin.Klib
+import dev.elide.tooling.manifest.kotlin.NativeExecutable
+import dev.elide.tooling.manifest.sources.SourceSetPlatform
 import dev.elide.tooling.manifest.kotlin.KotlinCompilerJvmOptions
 import dev.elide.tooling.manifest.kotlin.KotlinLanguageTargets
 import dev.elide.tooling.manifest.project.ProjectModule
@@ -28,10 +39,7 @@ import dev.elide.tooling.manifest.sources.SourceSet
 import dev.elide.tooling.manifest.sources.SourceSetSpec
 import dev.elide.tooling.manifest.sources.SourceSetType
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.modules.SerializersModule
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
@@ -66,50 +74,9 @@ object ElideManifests {
     }
   }
 
-  /** Decode the JSON output of `elide project export` (`elide manifest` before 1.6) into the manifest model. */
-  @JvmStatic fun parse(input: String): ProjectModule {
-    return runCatching {
-      val document = ManifestJson.parseToJsonElement(input)
-      val root = document as? JsonObject ?: error("Expected a project object")
-      val normalized = root.toMutableMap()
-      (root["sources"] as? JsonObject)?.let { sources ->
-        normalized["sources"] = JsonObject(sources.mapValues { (_, value) ->
-          val source = value as? JsonObject ?: return@mapValues value
-          when (source["@type"]) {
-            JsonPrimitive("elide.jvm.JvmSourceSetSpec") -> normalizeResources(
-              JsonObject(source + ("@type" to JsonPrimitive("elide.sources.SourceSetSpec"))),
-            )
-            JsonPrimitive("elide.sources.SourceSetSpec") -> normalizeResources(source)
-            else -> source
-          }
-        })
-      }
-      (root["artifacts"] as? JsonObject)?.let { artifacts ->
-        normalized["artifacts"] = JsonObject(artifacts.mapValues { (_, value) ->
-          val artifact = value as? JsonObject ?: return@mapValues value
-          if (artifact["@type"] == JsonPrimitive("elide.jvm.Jar")) normalizeResources(artifact) else artifact
-        })
-      }
-      ManifestJson.decodeFromJsonElement<ProjectModule>(JsonObject(normalized))
-    }
-      .getOrElse { throw IllegalStateException("Failed to parse Elide project manifest: ${it.message}", it) }
-  }
-
-  /**
-   * Before 1.6, JVM source and JAR resources keyed publication prefixes to input selectors.
-   * Only apply this at resource-entry owners: Android resources have a different shape, and
-   * extension config may contain arbitrary objects with these same property names.
-   */
-  private fun normalizeResources(owner: JsonObject): JsonObject {
-    val resources = owner["resources"] as? JsonObject ?: return owner
-    return JsonObject(owner + ("resources" to JsonArray(resources.map { (into, from) ->
-      JsonObject(mapOf(
-        "@type" to JsonPrimitive("elide.sources.ResourceRoot"),
-        "from" to from,
-        "into" to JsonPrimitive(into),
-      ))
-    })))
-  }
+  /** Decode the JSON output of `elide project export` into the manifest model. */
+  @JvmStatic fun parse(input: String): ProjectModule = runCatching { ManifestJson.decodeFromString<ProjectModule>(input) }
+    .getOrElse { throw IllegalStateException("Failed to parse Elide project manifest: ${it.message}", it) }
 }
 
 // -- Source sets
@@ -201,6 +168,8 @@ fun ProjectModule.resolveSources(root: Path): ProjectModule {
       dependsOn = source.dependencies(name).filter { it in names && it != name },
       paths = paths,
       resources = resources,
+      platform = (source as? SourceSetSpec)?.platform,
+      dependencies = (source as? SourceSetSpec)?.dependencies.orEmpty(),
     )
   }.filter { (name, set) -> name in sources || set.paths.isNotEmpty() || set.resources.isNotEmpty() }
   return copy(sources = resolved)
@@ -282,48 +251,118 @@ val ProjectModule.workspaceMembers: List<String> get() = workspace.members
 /** The name Elide knows the project rooted at [directory] by: the one it declares, else the directory's own. */
 fun ProjectModule.projectName(directory: String): String = name ?: directory
 
-/** The sibling artifact this dependency references, or `null` when it names a coordinate or a path instead. */
-val MavenPackageDependency.projectArtifact: ProjectArtifact?
-  get() = (this as? MavenPackageDependency.OfProjectArtifact)?.value
-
 /**
  * A reference from one project of a workspace to an artifact another of them builds, as written in a dependency
- * block: `project("core")`, or `project("core").artifact("fat")`.
+ * listing: `project("core")`, or `project("core").artifact("fat")`.
  */
 data class ProjectReference(
   /** Name of the project declaring the artifact. */
   val project: String,
   /** Name of the artifact, or `null` when the reference left the choice to the project declaring exactly one. */
   val artifact: String?,
-  /** Whether the reference was declared in a bucket only the tests consume. */
+  /** Whether only the tests consume the reference. */
   val test: Boolean,
+  /** Whether the reference is on the compile classpath only. */
   val provided: Boolean = false,
+  /** The source set whose listing declared the reference, or `null` for the project's own listing. */
+  val sourceSet: String? = null,
 )
 
+/** Uses whose references never reach a classpath the IDE models. */
+private val IGNORED_USES = setOf(
+  DependencyUseKind.TaskInputs,
+  DependencyUseKind.KotlinCompilerPlugin,
+  DependencyUseKind.AnnotationProcessor,
+  DependencyUseKind.RewriteRecipe,
+  DependencyUseKind.JavascriptDev,
+  DependencyUseKind.PythonExtra,
+)
+
+/** Uses whose group members reach the runtime path; an absent use does too. */
+private val RUNTIME_USES = setOf(
+  DependencyUseKind.ModulePath,
+  DependencyUseKind.RuntimeOnly,
+  DependencyUseKind.RewriteRecipe,
+)
+
+/** Every dependency listing of this manifest, keyed by the source set declaring it (`null` for the project's). */
+private fun ProjectModule.dependencyListings(): List<Pair<String?, List<DependencyEntry>>> =
+  listOf<Pair<String?, List<DependencyEntry>>>(null to dependencies) +
+    sources.mapNotNull { (name, set) -> (set as? SourceSetSpec)?.let { name to it.dependencies } }
+
 /**
- * Every sibling artifact this manifest's JVM dependencies reference, in declaration order.
- *
- * `kotlinPlugins` is left out: a compiler plugin is loaded, not put on a classpath, and Elide rejects a project
- * reference there rather than resolving it. `exclusions` name what is *not* resolved, so a reference there describes
- * no dependency either.
+ * Every sibling artifact this manifest's dependency listings reference, distinct, in declaration order: the project's
+ * listing, then each source set's. References only a compiler or a task consumes, and those only Android instrumented
+ * tests or Kotlin/Native consume, are left out.
  */
 fun ProjectModule.projectReferences(): List<ProjectReference> {
-  val maven = dependencies.maven
-
-  val buckets = listOf(
-    Triple(maven.packages, false, false),
-    Triple(maven.devPackages, false, false),
-    Triple(maven.modules, false, false),
-    Triple(maven.compileOnly, false, true),
-    Triple(maven.runtimeOnly, false, false),
-    Triple(maven.processors, false, false),
-    Triple(maven.testPackages, true, false),
-  )
-  return buckets.flatMap { (dependencies, test, provided) ->
-    dependencies.mapNotNull { dependency ->
-      dependency.projectArtifact?.let { ProjectReference(it.project, it.artifact, test, provided) }
+  val found = mutableListOf<ProjectReference>()
+  for ((set, entries) in dependencyListings()) {
+    if (set == "androidTest") continue
+    val setIsTest = set != null && sources[set]?.effectiveType(set) == SourceSetType.Test
+    fun add(artifact: ProjectArtifact, use: DependencyUseKind?, selection: DependencySelectionKind?) {
+      if (use in IGNORED_USES) return
+      if (selection == DependencySelectionKind.AndroidInstrumentedTests ||
+        selection == DependencySelectionKind.KotlinNative) return
+      val test = setIsTest || selection == DependencySelectionKind.JvmHostTests ||
+        selection == DependencySelectionKind.Tests
+      val reference = ProjectReference(
+        artifact.project, artifact.artifact, test, !test && use == DependencyUseKind.CompileOnly, set,
+      )
+      if (reference !in found) found += reference
     }
-  }.distinct()
+    for (entry in entries) when (entry) {
+      is DependencyEntry.OfProjectArtifact -> add(entry.value, null, null)
+      is DependencyGroup -> entry.requests.filterIsInstance<DependencyRequest.OfProjectArtifact>()
+        .forEach { add(it.value, entry.use?.kind, entry.consumers?.kind) }
+      else -> Unit
+    }
+  }
+  return found
+}
+
+/**
+ * Sibling artifacts of the project's own listing that reach the runtime path, distinct, in declaration order: every
+ * bare reference, and the members of a group with no `consumers` whose `use` is absent or a runtime use.
+ */
+fun ProjectModule.runtimeReferences(): List<ProjectArtifact> {
+  val found = mutableListOf<ProjectArtifact>()
+  for (entry in dependencies) when (entry) {
+    is DependencyEntry.OfProjectArtifact -> if (entry.value !in found) found += entry.value
+    is DependencyGroup -> {
+      if (entry.consumers != null) continue
+      val use = entry.use?.kind
+      if (use != null && use !in RUNTIME_USES) continue
+      entry.requests.filterIsInstance<DependencyRequest.OfProjectArtifact>()
+        .forEach { if (it.value !in found) found += it.value }
+    }
+    else -> Unit
+  }
+  return found
+}
+
+/** Whether any listing of this manifest declares an annotation processor. */
+val ProjectModule.hasAnnotationProcessors: Boolean
+  get() = dependencyListings().any { (_, entries) ->
+    entries.any { it is DependencyGroup && it.use?.kind == DependencyUseKind.AnnotationProcessor && it.requests.isNotEmpty() }
+  }
+
+/** Whether this manifest builds only for iOS: it declares `ios`, neither `android` nor `jvm`, and only iOS artifacts. */
+val ProjectModule.iosOnly: Boolean
+  get() = ios != null && android == null && jvm == null && artifacts.values.all {
+    it is IosTarget || it is Framework || it is Klib || it is NativeExecutable || it is Archive || it is Sbom
+  }
+
+/** The platform the source set [name] compiles for, explicit or inferred the way Elide infers it. */
+fun ProjectModule.platform(name: String): SourceSetPlatform {
+  (sources[name] as? SourceSetSpec)?.platform?.let { return it }
+  return when {
+    ios == null -> SourceSetPlatform.Jvm
+    name.startsWith("common") -> SourceSetPlatform.Common
+    name.startsWith("ios") -> SourceSetPlatform.Ios
+    iosOnly -> SourceSetPlatform.Ios
+    else -> SourceSetPlatform.Jvm
+  }
 }
 
 /**

@@ -13,6 +13,7 @@
 package dev.elide.intellij.cli
 
 import dev.elide.intellij.project.model.ElideBuildTaskInfo
+import dev.elide.intellij.project.model.ElideCapabilitiesData
 import dev.elide.intellij.project.model.ElideEntrypointInfo
 import dev.elide.intellij.project.model.ElideProjectInfo
 import kotlin.test.Test
@@ -281,4 +282,38 @@ class ElideCliTest {
     assertFalse("--no-env" in texts(ElideCliCompletion.flags(listOf("--no-env", "test"), null, false)))
     assertContains(texts(ElideCliCompletion.flags(listOf("build", "--env-file", "first.env"), null, false)), "--env-file")
   }
+
+  private val reported: ElideProjectInfo by lazy {
+    val json = requireNotNull(javaClass.getResourceAsStream("/cli/info-1.7.0-rc.3.json")).use { it.reader().readText() }
+    val capabilities = requireNotNull(ElideCapabilities.decode(json))
+    ElideProjectInfo(capabilities = ElideCapabilitiesData.of(capabilities))
+  }
+
+  @Test fun `a synced project completes every command the installed elide reports`() {
+    val commands = texts(ElideCliCompletion.tasks(emptyList(), reported))
+    for (name in listOf("check", "bundle", "publish", "toolchain", "flags", "types", "run", "build")) {
+      assertContains(commands, name)
+    }
+    // advanced commands stay out of the list, and static commands the CLI no longer reports are dropped
+    assertFalse("tern" in commands)
+    assertFalse("mvn" in commands)
+    val bundle = ElideCliCompletion.tasks(emptyList(), reported).single { it.text == "bundle" }
+    assertEquals("cli.dynamic.description", bundle.descriptionKey)
+  }
+
+  @Test fun `reported subcommands and flags are offered for a command`() {
+    assertContains(texts(ElideCliCompletion.tasks(listOf("toolchain"), reported)), "install")
+    assertContains(texts(ElideCliCompletion.tasks(listOf("project"), reported)), "sbom")
+    val install = texts(ElideCliCompletion.flags(listOf("install"), reported, includeShort = false))
+    assertContains(install, "--frozen")
+    assertContains(install, "--slim")
+    assertContains(texts(ElideCliCompletion.flags(listOf("check"), reported, includeShort = false)), "--fix")
+  }
+
+  @Test fun `modelled flags the cli lists as global are kept once`() {
+    assertContains(texts(ElideCliCompletion.tasks(listOf("run", "--debugger"), reported)), "--")
+    assertEquals(1, ElideCliCompletion.flags(listOf("test"), reported, false).count { it.text == "--debugger" })
+    assertTrue(ElideCliCompletion.flags(listOf("run", "--profiler"), reported, false).isNotEmpty())
+  }
+
 }

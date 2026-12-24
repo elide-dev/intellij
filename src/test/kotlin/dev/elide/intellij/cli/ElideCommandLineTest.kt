@@ -13,6 +13,8 @@
 package dev.elide.intellij.cli
 
 import dev.elide.intellij.ElideCommandFailedException
+import dev.elide.intellij.MissingPinnedElideException
+import dev.elide.intellij.UnsupportedElideVersionException
 import dev.elide.intellij.InvalidElideHomeException
 import dev.elide.intellij.project.model.ElideClasspathUsage
 import java.io.File
@@ -194,8 +196,34 @@ class ElideCommandLineTest {
     assertEquals(listOf("tests"), templates.single().blocks.map { it.id })
   }
 
-  @Test fun `manifest reads project export on Elide 1_6`() {
-    // Elide 1.6 removed `elide manifest`, answering it with a usage error
+  @Test fun `capabilities accept 1_7 releases and pre-releases`() {
+    val home = fakeElide("""echo '{"version":"1.7.0-rc.3","commands":{"check":{"flags":[{"names":["--fix"]}]}}}'""")
+    val capabilities = runBlocking { ElideCommandLine.at(home).capabilities() }
+    assertEquals("1.7.0-rc.3", capabilities.version)
+    assertEquals(listOf("--fix"), capabilities.commands.getValue("check").flags.single().names)
+  }
+
+  @Test fun `capabilities reject an older release`() {
+    val older = fakeElide("""echo '{"version":"1.6.4"}'""")
+    assertEquals("1.6.4", assertFailsWith<UnsupportedElideVersionException> {
+      runBlocking { ElideCommandLine.at(older).capabilities() }
+    }.found)
+    val noJson = fakeElide("echo \"error: unexpected argument '--json' found\" >&2; exit 2")
+    val failure = assertFailsWith<UnsupportedElideVersionException> {
+      runBlocking { ElideCommandLine.at(noJson).capabilities() }
+    }
+    assertEquals(null, failure.found)
+    assertEquals("Elide 1.7.0 or newer is required (found an older release).", failure.message)
+  }
+
+  @Test fun `capabilities report a missing pinned version`() {
+    val home = fakeElide("echo 'Elide 1.6.4 is pinned but not installed; run: elide use 1.6.4' >&2; exit 1")
+    assertEquals("1.6.4", assertFailsWith<MissingPinnedElideException> {
+      runBlocking { ElideCommandLine.at(home).capabilities() }
+    }.version)
+  }
+
+  @Test fun `manifest reads project export`() {
     val home = fakeElide(
       """
       case "${'$'}1 ${'$'}2" in
@@ -214,27 +242,7 @@ class ElideCommandLineTest {
     assertEquals(listOf("argv: project export"), stderr.toList())
   }
 
-  @Test fun `manifest falls back to the manifest command on a CLI without project export`() {
-    // how Elide 1.5 answers `elide project export`; the usage error must not reach the sync log
-    val home = fakeElide(
-      """
-      case "${'$'}1 ${'$'}2" in
-        "project export") printf "error: unrecognized subcommand 'export'\n\nUsage: elide project\n" >&2; exit 2 ;;
-        manifest*) echo '$MANIFEST_JSON'; echo "argv: ${'$'}*" >&2 ;;
-      esac
-      """.trimIndent(),
-    )
-    val stderr = CopyOnWriteArrayList<String>()
-
-    val manifest = runBlocking {
-      ElideCommandLine.at(home).manifest { line, isStderr -> if (isStderr) stderr.add(line.trim()) }
-    }
-
-    assertEquals("demo", manifest.name)
-    assertEquals(listOf("argv: manifest"), stderr.toList())
-  }
-
-  @Test fun `manifest reports any other export failure without falling back`() {
+  @Test fun `manifest reports an export failure`() {
     val home = fakeElide("echo \"Pkl Error: Cannot find module 'elide:nope.pkl'\" >&2; exit 1")
     val stderr = CopyOnWriteArrayList<String>()
 
@@ -258,21 +266,6 @@ class ElideCommandLineTest {
     assertEquals(ElideClasspathUsage.PROVIDED, answers.getValue(provided).usage)
   }
 
-  @Test fun `only unsupported JSON option falls back to individual classpath queries`() {
-    val home = fakeElide(
-      """
-      if [ "${'$'}2" = "--json" ]; then
-        echo "error: unexpected argument '--json' found" >&2
-        exit 2
-      fi
-      echo "libs/fallback.jar"
-      """.trimIndent(),
-    )
-    val query = "main" to ElideClasspathUsage.COMPILE
-    val answers = runBlocking { ElideCommandLine.at(home, tempDir).classpaths(listOf(query)) }
-    assertEquals(listOf(tempDir.resolve("libs/fallback.jar").toString()), answers.getValue(query).entries)
-  }
-
   @Test fun `missing batch answer fails sync rather than silently importing an empty classpath`() {
     val home = fakeElide("""echo '{"main:compile":[]}'""")
     assertFailsWith<IllegalStateException> {
@@ -282,7 +275,7 @@ class ElideCommandLineTest {
     }
   }
 
-  @Test fun `dependency failure never falls back to individual classpath queries`() {
+  @Test fun `dependency failure fails the classpath query`() {
     val home = fakeElide("""echo "Dependency resolution failed" >&2; exit 1""")
     val failure = assertFailsWith<ElideCommandFailedException> {
       runBlocking {
