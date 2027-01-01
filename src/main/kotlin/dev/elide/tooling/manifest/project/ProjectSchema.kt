@@ -11,12 +11,14 @@ import dev.elide.tooling.manifest.engine.EngineSettings
 import dev.elide.tooling.manifest.flags.FlagsSettings
 import dev.elide.tooling.manifest.ios.IosSettings
 import dev.elide.tooling.manifest.javascript.JavaScriptSettings
+import dev.elide.tooling.manifest.javascript.NpmResolutionPolicy
 import dev.elide.tooling.manifest.jvm.JvmSettings
 import dev.elide.tooling.manifest.jvm.MavenResolutionPolicy
 import dev.elide.tooling.manifest.kotlin.KotlinSettings
 import dev.elide.tooling.manifest.nativeimage.NativeImageSettings
 import dev.elide.tooling.manifest.opentelemetry.OpenTelemetrySettings
 import dev.elide.tooling.manifest.publishing.PublishingSettings
+import dev.elide.tooling.manifest.python.PythonSettings
 import dev.elide.tooling.manifest.sources.SourceSet
 import dev.elide.tooling.manifest.testing.Testing
 import dev.elide.tooling.manifest.toolchain.ToolSpec
@@ -184,6 +186,10 @@ public data class ProjectModule(
    */
   public val javascript: JavaScriptSettings? = null,
   /**
+   * Python language settings: editor and type-checker stubs.
+   */
+  public val python: PythonSettings = PythonSettings(),
+  /**
    * Android settings: SDK, namespace, API levels and devices.
    */
   public val android: AndroidSettings? = null,
@@ -320,7 +326,7 @@ public data class ExtensionSpec(
 ) : BuildExtension
 
 /**
- * Resolution policy by provider; `maven` is the one defined.
+ * Resolution policy by provider.
  */
 @Serializable
 @SerialName("elide.project.DependencyResolution")
@@ -329,6 +335,10 @@ public data class DependencyResolution(
    * Versions, repositories, exclusions and substitutions for Maven graphs.
    */
   public val maven: MavenResolutionPolicy = MavenResolutionPolicy(),
+  /**
+   * Minimum release age of the npm packages an install selects.
+   */
+  public val npm: NpmResolutionPolicy = NpmResolutionPolicy(),
 )
 
 /**
