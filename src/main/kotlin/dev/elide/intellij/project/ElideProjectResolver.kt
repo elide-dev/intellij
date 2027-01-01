@@ -38,7 +38,6 @@ import dev.elide.intellij.project.model.ElideCapabilitiesData
 import dev.elide.intellij.cli.buildTasks
 import dev.elide.intellij.cli.classpath
 import dev.elide.intellij.cli.classpaths
-import dev.elide.intellij.cli.install
 import dev.elide.intellij.cli.manifest
 import dev.elide.intellij.project.model.ElideClasspath
 import dev.elide.intellij.project.model.ElideBuildTaskInfo
@@ -145,17 +144,22 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
         emptyList()
       }
 
-      // every time: Elide knows what each ecosystem is missing, and does nothing when that is nothing; a workspace
-      // resolves once, into the root's repository, so one install covers every member
-      listener.onStep(id, progressMessage("resolve.steps.sync"))
-      cli.install(classifiers = settings?.installClassifiers ?: listOf("sources")) { line, err ->
-        listener.onTaskOutput(id, line, if (err) ProcessOutputType.STDERR else ProcessOutputType.STDOUT)
-      }
+      val installs = ElideInstalls(
+        elideHome, capabilities.version, flags, settings?.installClassifiers ?: listOf("sources"),
+      )
+      installs.install(
+        listOf(projectRoot) + members.map { it.root },
+        onInstall = { listener.onStep(id, progressMessage("resolve.steps.sync")) },
+        onOutput = { line, err ->
+          listener.onTaskOutput(id, line, if (err) ProcessOutputType.STDERR else ProcessOutputType.STDOUT)
+        },
+      )
 
       val resolved = resolveClasspaths(
         id, elideHome, cli, listOf(ElideResolvedProject.of(projectRoot, manifest)) + members,
         flags, buildTasks, listener,
       )
+      installs.record()
       val workspace = ElideResolvedWorkspace(root = resolved.first(), members = resolved.drop(1))
 
       // build the project model from the manifests and classpaths

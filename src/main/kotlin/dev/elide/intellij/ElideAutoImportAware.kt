@@ -15,6 +15,7 @@ package dev.elide.intellij
 import com.intellij.openapi.externalSystem.ExternalSystemAutoImportAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
+import dev.elide.intellij.project.ElideInstalls
 import dev.elide.intellij.project.ElideWorkspaces
 import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.settings.ElideSettings
@@ -90,12 +91,6 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
       addAll(outputTreeFiles(projectPath, project))
       addAll(environmentFiles(projectPath, project))
       addAll(dependencyFiles(projectPath, project))
-
-      // the lockfile carries a version in its name, so every candidate in the output directory is watched; a
-      // workspace keeps its dependency state at the root, so the members' output directories hold none
-      File(projectPath, Constants.OUTPUT_DIR).listFiles { candidate ->
-        candidate.isFile && Constants.isLockfileName(candidate.name)
-      }?.forEach { add(it.toPath()) }
     }
   }
 
@@ -120,11 +115,11 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
       listOf(root.resolve(".elideversion"), root.resolve(".config/elide.toml"))
     }
 
-  /** The npm and PyPI requirements of every project, listed whether or not they exist, so creating one counts. */
+  /** What an install of every project reads besides its manifest, and the lockfiles it has. */
   private fun dependencyFiles(projectPath: String, project: Project): List<Path> =
     ElideWorkspaces.projectPaths(project, projectPath).flatMap {
       val root = Path.of(it).toAbsolutePath().normalize()
-      Constants.DEPENDENCY_FILES.map(root::resolve)
+      ElideInstalls.dependencyInputs(root) + ElideInstalls.lockfiles(root)
     }
 
   private fun findLinkedProject(start: File, project: Project): String? {

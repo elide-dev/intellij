@@ -185,6 +185,7 @@ class ElideCommandLine private constructor(
 
 suspend fun ElideCommandLine.install(
   classifiers: List<String> = listOf("sources"),
+  ecosystems: List<String> = emptyList(),
   onOutput: ((line: String, stderr: Boolean) -> Unit)? = null,
 ) {
   val args = buildList {
@@ -194,6 +195,7 @@ suspend fun ElideCommandLine.install(
       add("--with")
       add(classifier)
     }
+    if (ecosystems.isNotEmpty()) add("--ecosystems=${ecosystems.joinToString(",")}")
   }
   invoke(args = args.toTypedArray(), onOutput = onOutput)
 }
