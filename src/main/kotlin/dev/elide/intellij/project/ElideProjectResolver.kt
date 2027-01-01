@@ -38,7 +38,6 @@ import dev.elide.intellij.project.model.ElideCapabilitiesData
 import dev.elide.intellij.cli.buildTasks
 import dev.elide.intellij.cli.classpath
 import dev.elide.intellij.cli.classpaths
-import dev.elide.intellij.cli.install
 import dev.elide.intellij.cli.manifest
 import dev.elide.intellij.project.model.ElideClasspath
 import dev.elide.intellij.project.model.ElideBuildTaskInfo
@@ -66,11 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import org.jetbrains.annotations.PropertyKey
 import kotlin.io.path.Path
-import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
-import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.notExists
 
 /**
@@ -149,24 +144,22 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
         emptyList()
       }
 
-      // install dependencies only when the lockfile no longer reflects the manifests it was resolved from; a
-      // workspace resolves once, into the root's repository, so one install covers every member
-      val manifests = listOf(manifestPath) + members.map { it.root.resolve(Constants.MANIFEST_NAME) }
-      val classifiers = settings?.installClassifiers ?: listOf("sources")
-      if (!isLockfileCurrent(projectRoot, manifests) || !cli.isInstallationCurrent(classifiers)) {
-        listener.onStep(id, progressMessage("resolve.steps.sync"))
-
-        cli.install(classifiers = classifiers) { line, err ->
+      val installs = ElideInstalls(
+        elideHome, capabilities.version, flags, settings?.installClassifiers ?: listOf("sources"),
+      )
+      installs.install(
+        listOf(projectRoot) + members.map { it.root },
+        onInstall = { listener.onStep(id, progressMessage("resolve.steps.sync")) },
+        onOutput = { line, err ->
           listener.onTaskOutput(id, line, if (err) ProcessOutputType.STDERR else ProcessOutputType.STDOUT)
-        }
-      } else {
-        LOG.debug("Lockfile is up to date, skipping dependency installation")
-      }
+        },
+      )
 
       val resolved = resolveClasspaths(
         id, elideHome, cli, listOf(ElideResolvedProject.of(projectRoot, manifest)) + members,
         flags, buildTasks, listener,
       )
+      installs.record()
       val workspace = ElideResolvedWorkspace(root = resolved.first(), members = resolved.drop(1))
 
       // build the project model from the manifests and classpaths
@@ -379,30 +372,6 @@ class ElideProjectResolver : ExternalSystemProjectResolver<ElideExecutionSetting
       }
       project.copy(providedClasspaths = provided)
     }
-  }
-
-  /**
-   * Returns `true` when the installed dependency tree can be trusted without running `elide install`.
-   *
-   * The lockfile is considered current when it exists, is at least as recent as every manifest it was resolved from,
-   * and the dependency root it describes is present on disk. A workspace resolves into the root's repository and
-   * records one lockfile there, so a member's manifest counts among [manifests] even though it has a build directory
-   * of its own.
-   */
-  private fun isLockfileCurrent(projectRoot: Path, manifests: List<Path>): Boolean {
-    val outputDir = projectRoot.resolve(Constants.OUTPUT_DIR)
-    if (!outputDir.resolve(Constants.DEPENDENCIES_DIR).isDirectory()) return false
-
-    val lockfile = runCatching {
-      outputDir.listDirectoryEntries()
-        .filter { it.isRegularFile() && Constants.isLockfileName(it.fileName.toString()) }
-        .maxByOrNull { it.getLastModifiedTime() }
-    }.getOrNull() ?: return false
-
-    return runCatching {
-      val newest = manifests.maxOf { it.getLastModifiedTime() }
-      lockfile.getLastModifiedTime() >= newest
-    }.getOrDefault(false)
   }
 
   private fun resolveElideHome(id: ExternalSystemTaskId, projectPath: String): Path {

@@ -15,6 +15,7 @@ package dev.elide.intellij
 import com.intellij.openapi.externalSystem.ExternalSystemAutoImportAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
+import dev.elide.intellij.project.ElideInstalls
 import dev.elide.intellij.project.ElideWorkspaces
 import dev.elide.intellij.project.model.ElideOutputs
 import dev.elide.intellij.settings.ElideSettings
@@ -61,7 +62,7 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
           if (!changed.startsWith(Path.of(root).toAbsolutePath().normalize())) return@firstNotNullOfOrNull null
           root.takeIf {
             changed in manifestFiles(root, project) || changed in outputTreeFiles(root, project) ||
-              changed in environmentFiles(root, project)
+              changed in environmentFiles(root, project) || changed in dependencyFiles(root, project)
           }
         }
       }
@@ -89,12 +90,7 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
       addAll(manifestFiles(projectPath, project))
       addAll(outputTreeFiles(projectPath, project))
       addAll(environmentFiles(projectPath, project))
-
-      // the lockfile carries a version in its name, so every candidate in the output directory is watched; a
-      // workspace keeps its dependency state at the root, so the members' output directories hold none
-      File(projectPath, Constants.OUTPUT_DIR).listFiles { candidate ->
-        candidate.isFile && Constants.isLockfileName(candidate.name)
-      }?.forEach { add(it.toPath()) }
+      addAll(dependencyFiles(projectPath, project))
     }
   }
 
@@ -117,6 +113,13 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
     ElideWorkspaces.projectPaths(project, projectPath).flatMap {
       val root = Path.of(it).toAbsolutePath().normalize()
       listOf(root.resolve(".elideversion"), root.resolve(".config/elide.toml"))
+    }
+
+  /** What an install of every project reads besides its manifest, and the lockfiles it has. */
+  private fun dependencyFiles(projectPath: String, project: Project): List<Path> =
+    ElideWorkspaces.projectPaths(project, projectPath).flatMap {
+      val root = Path.of(it).toAbsolutePath().normalize()
+      ElideInstalls.dependencyInputs(root) + ElideInstalls.lockfiles(root)
     }
 
   private fun findLinkedProject(start: File, project: Project): String? {

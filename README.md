@@ -31,7 +31,9 @@ then install **Elide** from the marketplace tab. Plugin ZIPs are also attached t
 ## Features
 
 **Project import.** Directories containing `elide.pkl` are linked and synced automatically. Changes to manifests,
-transitive local Pkl imports, or binary lockfiles prompt a reload. The **Elide** tool window shows linked projects,
+transitive local Pkl imports, `package.json`, `pyproject.toml`, `requirements.txt`, or binary lockfiles prompt a reload.
+Sync installs Maven, npm and PyPI dependencies, for workspace members too, when they changed since the last install or a
+package is missing. The **Elide** tool window shows linked projects,
 modules, and build targets, with Run and Debug actions. Sync batches compile/provided classpaths, attaches requested
 dependency classifiers, and imports generated sources without treating kapt stubs as source code.
 Kotlin import honors the manifest's compiler options, including its JVM target. Projects enabling

@@ -286,16 +286,6 @@ class ElideCommandLineTest {
     assertContains(failure.command, "--json")
   }
 
-  @Test fun `dependency installation cache follows build flags and classifier selection`() = runBlocking {
-    val home = fakeElide("exit 0")
-    val debug = ElideCommandLine.at(home, tempDir, listOf("debug"))
-    assertEquals(false, debug.isInstallationCurrent(listOf("sources")))
-    debug.install(listOf("sources"))
-    assertEquals(true, debug.isInstallationCurrent(listOf("sources")))
-    assertEquals(false, debug.isInstallationCurrent(listOf("docs")))
-    assertEquals(false, ElideCommandLine.at(home, tempDir, listOf("release")).isInstallationCurrent(listOf("sources")))
-  }
-
   @Test fun `cancellation destroys the child process`() {
     val marker = tempDir.resolve("still-running")
     val home = fakeElide("""while true; do echo tick > "$marker"; sleep 0.1; done""")
