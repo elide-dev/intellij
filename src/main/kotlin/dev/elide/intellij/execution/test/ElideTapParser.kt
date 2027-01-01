@@ -12,6 +12,24 @@
  */
 package dev.elide.intellij.execution.test
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+@Serializable
+internal data class TapIdentity(
+  val version: Int,
+  val start: Int,
+  val number: Int? = null,
+  val engine: String,
+  val name: String,
+  val containers: List<String>,
+  val member: String? = null,
+  val file: String? = null,
+  val line: Int? = null,
+  val column: Int? = null,
+)
+
 /** Terminal state of a test, as a TAP test point reports it. */
 internal enum class ElideTestOutcome {
   /** `ok`, with no directive. */
@@ -36,7 +54,7 @@ internal sealed interface ElideTapEvent {
    *   point numbers on result lines, and a test that never reports a result keeps its number forever.
    * @param label The label the test's result line will carry, which is what binds the two.
    */
-  data class Started(val id: Int, val label: String) : ElideTapEvent
+  data class Started(val id: Int, val label: String, val identity: TapIdentity? = null) : ElideTapEvent
 
   /** One line the test with start number [id] wrote, from a `# out <id>: <text>` comment. */
   data class Output(val id: Int, val text: String) : ElideTapEvent
@@ -58,6 +76,7 @@ internal sealed interface ElideTapEvent {
     val detail: List<String>,
     /** The runner's error code from the block's `severity` key, or `null` when it carried none. */
     val severity: String? = null,
+    val identity: TapIdentity? = null,
   ) : ElideTapEvent
 
   /** The run's plan, `1..N`, which Elide writes once every test has settled. */
@@ -83,6 +102,7 @@ internal class ElideTapParser {
 
   /** A result line whose diagnostic block may still follow; the next line decides. */
   private var pending: PendingResult? = null
+  private var identity: TapIdentity? = null
 
   /** A result line held back until its diagnostic block is known to be complete, or known not to exist. */
   private class PendingResult(
@@ -90,6 +110,7 @@ internal class ElideTapParser {
     val outcome: ElideTestOutcome,
     val reason: String?,
   ) {
+    var identity: TapIdentity? = null
     var inBlock: Boolean = false
     var inDetail: Boolean = false
     var message: String? = null
@@ -97,7 +118,7 @@ internal class ElideTapParser {
     val detail: MutableList<String> = mutableListOf()
 
     fun toEvent(): ElideTapEvent.Result =
-      ElideTapEvent.Result(label, outcome, reason, message, detail.toList(), severity)
+      ElideTapEvent.Result(label, outcome, reason, message, detail.toList(), severity, identity)
   }
 
   /** Decode every complete line in [chunk], emitting the events it yields to [emit] in stream order. */
@@ -182,17 +203,32 @@ internal class ElideTapParser {
   }
 
   private fun dispatch(text: String, emit: (ElideTapEvent) -> Unit) {
+    val hint = identity
+    identity = null
+    val startHint = text.startsWith("# elide-test-start: ")
+    if (startHint || text.startsWith("# elide-test: ")) {
+      identity = try {
+        JSON.decodeFromString<TapIdentity>(text.substringAfter(": ")).takeIf {
+          it.version == 1 && it.start >= 0 && (it.number == null) == startHint
+        }
+      } catch (_: SerializationException) {
+        null // Optional metadata must never prevent decoding the TAP point.
+      }
+      return
+    }
     if (VERSION.matches(text)) return
 
     PLAN.matchEntire(text)?.let { return emit(ElideTapEvent.Plan(it.groupValues[1].toInt())) }
 
     TEST_POINT.matchEntire(text)?.let { point ->
       pending = pendingResult(notOk = point.groupValues[1] == NOT_OK, description = point.groupValues[3])
+      pending?.identity = hint?.takeIf { it.number != null && it.number == point.groupValues[2].toIntOrNull() }
       return
     }
 
     START_COMMENT.matchEntire(text)?.let {
-      return emit(ElideTapEvent.Started(it.groupValues[1].toInt(), it.groupValues[2]))
+      val id = it.groupValues[1].toInt()
+      return emit(ElideTapEvent.Started(id, unescape(it.groupValues[2]), hint?.takeIf { h -> h.number == null && h.start == id }))
     }
 
     OUTPUT_COMMENT.matchEntire(text)?.let {
@@ -232,6 +268,8 @@ internal class ElideTapParser {
   }
 
   private companion object {
+    private val JSON = Json { ignoreUnknownKeys = true }
+
     /** The version line, which opens the stream. */
     private val VERSION = Regex("""TAP version \d+""")
 
@@ -241,8 +279,7 @@ internal class ElideTapParser {
     /**
      * A test point: its outcome, its number, and its description.
      *
-     * The number is optional and unused: it is the settle order TAP requires to run `1..N`, which says nothing the
-     * label does not, and a `# SKIP` result Elide reports without a matching `# start` still carries one.
+     * The optional number matches a result metadata comment, not the test's start number.
      */
     private val TEST_POINT = Regex("""(not ok|ok)\b\s*(\d+)?\s*(?:-\s*)?(.*)""")
 

@@ -84,7 +84,7 @@ class ElideTestsExecutionConsoleManager :
 
     val console = ElideTestsExecutionConsole(ElideTestConsoleProperties(configuration, environment.executor))
     val androidTargets = (task as? ExternalSystemExecuteTaskTask)?.tasksToExecute?.let(ElideAndroidTestParser::targets).orEmpty()
-    val session = console.startSession(environment.executionId, androidTargets)
+    val session = console.startSession(environment.executionId, androidTargets, configuration.settings.externalProjectPath)
     val testsRoot = console.resultsViewer.testsRootNode
 
     explainEmptyTree(console)

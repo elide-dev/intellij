@@ -18,8 +18,15 @@ import com.intellij.execution.testframework.Printer
 import com.intellij.execution.testframework.sm.runner.GeneralIdBasedToSMTRunnerEventsConvertor
 import com.intellij.execution.testframework.sm.runner.SMTestProxy
 import com.intellij.execution.ui.ConsoleViewContentType
+import com.intellij.openapi.application.readAction
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.testFramework.junit5.fixture.projectFixture
+import com.intellij.testFramework.junit5.fixture.tempPathFixture
+import dev.elide.intellij.cancelPklPackageRefresh
+import kotlinx.coroutines.runBlocking
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -34,6 +41,7 @@ import kotlin.test.assertTrue
 @TestApplication
 class ElideTestSessionTest {
   private val projectFixture = projectFixture()
+  private val directory = tempPathFixture()
 
   /** Feeds [stream] through a session, without ending the run, and returns the root of the tree it built. */
   private fun treeInProgress(stream: String): SMTestProxy.SMRootTestProxy {
@@ -49,11 +57,12 @@ class ElideTestSessionTest {
   }
 
   /** Feeds [stream] through a session and returns the root of the tree it built. */
-  private fun treeOf(stream: String): SMTestProxy.SMRootTestProxy {
+  private fun treeOf(stream: String, projectPath: String? = null): SMTestProxy.SMRootTestProxy {
     val root = SMTestProxy.SMRootTestProxy()
     val processor = GeneralIdBasedToSMTRunnerEventsConvertor(projectFixture.get(), root, "Elide")
 
-    ElideTestSession(processor).apply {
+    processor.setLocator(ElideTestConsoleProperties.ElideTestLocator)
+    ElideTestSession(processor, projectPath).apply {
       start()
       output(stream, stdout = true)
       finish()
@@ -145,7 +154,75 @@ class ElideTestSessionTest {
     assertFalse("jvm test output line" in greeterTest.child("greets by name()").printed())
   }
 
-  @Test fun `jvm tests carry a navigation hint, guest tests do not`() {
+  @Test fun `a guest node resolves to its source through the platform file locator`() = runBlocking {
+    val dir = directory.get().toRealPath()
+    val file = dir.resolve("test_cart.py")
+    file.writeText("# sample\ndef test_cart(): pass\n")
+    val expected = checkNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file))
+    val root = treeOf(
+      """
+      # elide-test-start: {"version":1,"start":1,"engine":"python","name":"cart","containers":[],"file":"test_cart.py","line":2}
+      # start 1: cart
+      ok 1 - cart
+      1..1
+      """.trimIndent(), dir.toString(),
+    )
+    val project = projectFixture.get()
+    try {
+      readAction {
+        val node = root.child("cart")
+        val scope = GlobalSearchScope.allScope(project)
+        val location = checkNotNull(node.getLocation(project, scope)) { "Unresolved ${node.locationUrl}" }
+        assertEquals(expected, location.virtualFile)
+      }
+    } finally {
+      cancelPklPackageRefresh(project)
+    }
+  }
+
+  @Test fun `guest locations and reversed completions coexist with JVM navigation`() {
+    val root = treeOf(
+      """
+      TAP version 13
+      # elide-test-start: {"version":1,"start":1,"engine":"js","containers":["cart"],"name":"same","file":"a.js","line":5,"column":3}
+      # start 1: cart > same
+      # elide-test-start: {"version":1,"start":2,"engine":"js","containers":["cart"],"name":"same","member":"sub","file":"b.ts","line":7,"column":4}
+      # start 2: cart > same
+      # elide-test: {"version":1,"start":2,"number":1,"engine":"js","containers":["cart"],"name":"same"}
+      not ok 1 - cart > same
+      # elide-test: {"version":1,"start":1,"number":2,"engine":"js","containers":["cart"],"name":"same"}
+      ok 2 - cart > same
+      # elide-test: {"version":1,"start":0,"number":3,"engine":"python","containers":[],"name":"test_a","file":"test_a.py","line":8}
+      ok 3 - test_a # SKIP
+      ok 4 - probe.Example > works()
+      1..4
+      """.trimIndent(), "/app",
+    )
+    val a = root.children.single { it.locationUrl == "file:///app/a.js" }.child("same")
+    val b = root.children.single { it.locationUrl == "file:///app/sub/b.ts" }.child("same")
+    assertEquals("file:///app/a.js:5:3", a.locationUrl)
+    assertFalse(a.isDefect)
+    assertEquals("file:///app/sub/b.ts:7:4", b.locationUrl)
+    assertTrue(b.isDefect)
+    assertEquals("file:///app/test_a.py:8", root.child("test_a").locationUrl)
+    assertEquals("java:test://probe.Example/works", root.child("probe.Example").child("works()").locationUrl)
+  }
+
+  @Test fun `invalid guest paths and malformed comments do not break the run`() {
+    val root = treeOf(
+      """
+      # elide-test: {"version":1,"start":0,"number":1,"engine":"js","containers":[],"name":"outside","file":"../other.ts"}
+      ok 1 - outside
+      # elide-test: {
+      ok 2 - plain
+      1..2
+      """.trimIndent(), "/app",
+    )
+    assertNull(root.child("outside").locationUrl)
+    assertNull(root.child("plain").locationUrl)
+  }
+
+  @Test fun `legacy TAP without metadata only provides JVM navigation`() {
     val root = tree()
 
     assertEquals("java:suite://polyglot.GreeterTest", root.child("polyglot.GreeterTest").locationUrl)

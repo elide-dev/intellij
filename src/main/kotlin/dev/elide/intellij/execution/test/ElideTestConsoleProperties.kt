@@ -16,6 +16,11 @@ import com.intellij.execution.Executor
 import com.intellij.execution.Location
 import com.intellij.execution.testframework.JavaAwareTestConsoleProperties
 import com.intellij.execution.testframework.JavaTestLocator
+import com.intellij.execution.testframework.sm.FileUrlProvider
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.project.Project
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.execution.testframework.sm.runner.SMTRunnerConsoleProperties
 import com.intellij.execution.testframework.sm.runner.SMTestLocator
 import com.intellij.openapi.externalSystem.service.execution.ExternalSystemRunConfiguration
@@ -47,20 +52,22 @@ internal class ElideTestConsoleProperties(
    */
   override fun isIdBasedTestTree(): Boolean = true
 
-  /**
-   * Resolves a node's location hint to its declaration.
-   *
-   * Elide's JVM engine reports tests as binary class names and JUnit display names, which is what
-   * [ElideTestSession] builds `java:suite` and `java:test` hints from; guest tests carry no hint and resolve to
-   * nothing.
-   */
-  override fun getTestLocator(): SMTestLocator = JavaTestLocator.INSTANCE
+  override fun getTestLocator(): SMTestLocator = ElideTestLocator
 
   /** Jumps to the deepest frame of a failure's stack trace that belongs to the project. */
   override fun getErrorNavigatable(location: Location<*>, stacktrace: String): Navigatable? =
     JavaAwareTestConsoleProperties.getStackTraceErrorNavigatable(location, stacktrace)
 
   override fun getSelectionMode(): Int = TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION
+
+  internal object ElideTestLocator : SMTestLocator, DumbAware {
+    override fun getLocation(protocol: String, path: String, project: Project, scope: GlobalSearchScope) = when {
+      protocol == "file" -> FileUrlProvider.INSTANCE.getLocation(protocol, path, project, scope)
+      DumbService.getInstance(project).isUsableInCurrentContext(JavaTestLocator.INSTANCE) ->
+        JavaTestLocator.INSTANCE.getLocation(protocol, path, project, scope)
+      else -> emptyList()
+    }
+  }
 
   internal companion object {
     /** Name the test tree files its settings and its splitter position under. */
