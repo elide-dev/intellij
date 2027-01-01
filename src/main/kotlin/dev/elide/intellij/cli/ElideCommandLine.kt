@@ -42,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.io.path.isRegularFile
-import java.nio.file.Files
 
 /**
  * Bridge service used to invoke the Elide CLI on a configured distribution. Use [ElideCommandLine.at] to manually set
@@ -142,29 +141,6 @@ class ElideCommandLine private constructor(
     (if (path.isAbsolute) path else (workDir ?: Path.of("")).resolve(path)).normalize().toString()
   }
 
-  private fun installationSelection(classifiers: List<String>): String = JsonObject(mapOf(
-    "classifiers" to JsonArray(classifiers.map(::JsonPrimitive)),
-    "flags" to JsonArray(buildFlags.map(::JsonPrimitive)),
-  )).toString()
-
-  internal suspend fun isInstallationCurrent(classifiers: List<String>): Boolean {
-    val root = workDir ?: return false
-    return withContext(Dispatchers.IO) {
-      runCatching {
-        Files.readString(root.resolve(".dev/ide/intellij-install-classifiers")) == installationSelection(classifiers)
-      }.getOrDefault(false)
-    }
-  }
-
-  internal suspend fun recordInstalledClassifiers(classifiers: List<String>) {
-    val root = workDir ?: return
-    withContext(Dispatchers.IO) {
-      val marker = root.resolve(".dev/ide/intellij-install-classifiers")
-      Files.createDirectories(marker.parent)
-      Files.writeString(marker, installationSelection(classifiers))
-    }
-  }
-
   companion object {
     /** Upper bound on the amount of standard error output retained for failure messages. */
     private const val STDERR_CAPTURE_LIMIT = 64 * 1024
@@ -220,7 +196,6 @@ suspend fun ElideCommandLine.install(
     }
   }
   invoke(args = args.toTypedArray(), onOutput = onOutput)
-  recordInstalledClassifiers(classifiers)
 }
 
 /** Read the project manifest with `elide project export`. */

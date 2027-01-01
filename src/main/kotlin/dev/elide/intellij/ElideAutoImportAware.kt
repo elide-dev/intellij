@@ -61,7 +61,7 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
           if (!changed.startsWith(Path.of(root).toAbsolutePath().normalize())) return@firstNotNullOfOrNull null
           root.takeIf {
             changed in manifestFiles(root, project) || changed in outputTreeFiles(root, project) ||
-              changed in environmentFiles(root, project)
+              changed in environmentFiles(root, project) || changed in dependencyFiles(root, project)
           }
         }
       }
@@ -89,6 +89,7 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
       addAll(manifestFiles(projectPath, project))
       addAll(outputTreeFiles(projectPath, project))
       addAll(environmentFiles(projectPath, project))
+      addAll(dependencyFiles(projectPath, project))
 
       // the lockfile carries a version in its name, so every candidate in the output directory is watched; a
       // workspace keeps its dependency state at the root, so the members' output directories hold none
@@ -117,6 +118,13 @@ class ElideAutoImportAware : ExternalSystemAutoImportAware {
     ElideWorkspaces.projectPaths(project, projectPath).flatMap {
       val root = Path.of(it).toAbsolutePath().normalize()
       listOf(root.resolve(".elideversion"), root.resolve(".config/elide.toml"))
+    }
+
+  /** The npm and PyPI requirements of every project, listed whether or not they exist, so creating one counts. */
+  private fun dependencyFiles(projectPath: String, project: Project): List<Path> =
+    ElideWorkspaces.projectPaths(project, projectPath).flatMap {
+      val root = Path.of(it).toAbsolutePath().normalize()
+      Constants.DEPENDENCY_FILES.map(root::resolve)
     }
 
   private fun findLinkedProject(start: File, project: Project): String? {

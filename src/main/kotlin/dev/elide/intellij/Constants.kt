@@ -37,8 +37,8 @@ object Constants {
   /** Name of the project directory where the lockfile and other artifacts are placed. */
   const val OUTPUT_DIR = ".dev"
 
-  /** Name of the directory under [OUTPUT_DIR] where installed dependencies are placed. */
-  const val DEPENDENCIES_DIR = "dependencies"
+  /** Files beside a manifest that `elide install` reads npm and PyPI dependencies from when they exist. */
+  val DEPENDENCY_FILES: List<String> = listOf("package.json", "pyproject.toml", "requirements.txt")
 
   /** Name of the directory under [OUTPUT_DIR] where build artifacts are placed. */
   const val ARTIFACTS_DIR = "artifacts"
