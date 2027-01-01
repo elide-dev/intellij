@@ -52,8 +52,8 @@
       "sha256": "ae9c9092c199167ddbf1a9986a105573554e4db4a15a46c1eabd719929b01981"
     },
     "javascript.pkl": {
-      "bytes": 766,
-      "sha256": "602672c81b3469454fdbe3470b1e27fab7d6bf59c97eb6f7c3fba58f47977637"
+      "bytes": 2567,
+      "sha256": "2b60ec982e7af2e8b17ec253d73dee29d0508b6cdf290550b116e27e1c45310e"
     },
     "jvm.pkl": {
       "bytes": 25945,
@@ -72,12 +72,16 @@
       "sha256": "a29f4259989deea1b7d951374717ea9d767dd42397ccf27296603454d1687972"
     },
     "project.pkl": {
-      "bytes": 31357,
-      "sha256": "25ec9bb6120c8869c5fa13df1f6f430caa4cf85166a0062ebe45da8c81bc818a"
+      "bytes": 31569,
+      "sha256": "746b6fbf7844cf7f8ea4d01625c52c9dbf0e20bce45f6045c4523aa42b1cfe5b"
     },
     "publishing.pkl": {
       "bytes": 6416,
       "sha256": "22009c0f6dea24cfe903b2e9ecbfd8a34c4fc1a39b0069da3c088d14a8a7338c"
+    },
+    "python.pkl": {
+      "bytes": 1398,
+      "sha256": "97e443782cad0c563480af793022c008b39ac94f709789125307d0e855182ba3"
     },
     "sources.pkl": {
       "bytes": 5531,
