@@ -1,0 +1,38 @@
+/// Python language settings: editor/type-checker stubs and import mappings.
+///
+/// ```
+/// python {
+///   types { interop = true }
+///   importMappings {
+///     ["jsoup"] = "jvm:org.jsoup"
+///   }
+/// }
+/// ```
+@ModuleInfo { minPklVersion = "0.28.1" }
+module elide.python
+
+/// Python stub settings (`.dev/types/python/`).
+class PythonTypesSettings {
+  /// Whether `elide install` keeps generated Python stubs in `.dev/types/python/` current; follows
+  /// `dev.types` (on by default) when unset.
+  enabled: Boolean?
+
+  /// Whether `elide install` writes Python stubs under `.dev/types/python/` for the Java and Kotlin
+  /// packages that `python.importMappings` names, and the types their API leads to; `elide check` and
+  /// editors read them. When unset, on only in builds that can load Java classes at run time.
+  interop: Boolean?
+}
+
+/// Settings of the `python` block.
+class PythonSettings {
+  /// Editor and type-checker stub settings for Python.
+  types: PythonTypesSettings = new {}
+
+  /// Module-name aliases exposed to Python imports and type stubs (for example
+  /// `["jsoup"] = "jvm:org.jsoup"`).
+  importMappings: Mapping<String, String> = new {}
+
+  /// Whether Python can import the `jvm` package itself. `importMappings` aliases do not need it.
+  /// Applies from the next `elide install`; `--expose-jvm-package` does the same for one run.
+  exposeJvmPackage: Boolean = false
+}
