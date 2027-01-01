@@ -20,9 +20,9 @@ import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.openapi.fileTypes.FileType
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.util.net.NetUtils
 import com.redhat.devtools.lsp4ij.dap.DebugMode
 import com.redhat.devtools.lsp4ij.dap.configurations.DAPRunConfigurationOptions
+import com.redhat.devtools.lsp4ij.dap.configurations.extractors.NetworkAddressExtractor
 import com.redhat.devtools.lsp4ij.dap.definitions.DebugAdapterServerDefinition
 import com.redhat.devtools.lsp4ij.dap.descriptors.DebugAdapterDescriptor
 import com.redhat.devtools.lsp4ij.dap.descriptors.DebugAdapterDescriptorFactory
@@ -54,14 +54,12 @@ class ElideDapDescriptorFactory : DebugAdapterDescriptorFactory() {
   }
 }
 
-/** Starts `elide run --debugger=dap` on the configured file and connects to the port it listens on. */
+/** Starts `elide run --debugger=dap` on the configured file and connects to the port it reports listening on. */
 class ElideDapDescriptor(
   options: RunConfigurationOptions,
   environment: ExecutionEnvironment,
   definition: DebugAdapterServerDefinition?,
 ) : DebugAdapterDescriptor(options, environment, definition) {
-  private val port: Int = NetUtils.findAvailableSocketPort()
-
   override fun startServer(): ProcessHandler {
     val project = environment.project
     val dap = options as DAPRunConfigurationOptions
@@ -69,12 +67,13 @@ class ElideDapDescriptor(
     val root = ElideDapDescriptorFactory.rootOf(project, file) ?: dap.getResolvedWorkingDirectory(project)
       ?: throw ExecutionException("$file belongs to no linked Elide project")
     val elide = ElideDistributionResolver.executablePath(ElideDistributionResolver.getElideHome(project, root))
-    val commandLine = GeneralCommandLine(elide.toString(), "run", "--debugger=dap", "--debugger-port=$port", file)
+    val commandLine = GeneralCommandLine(elide.toString(), "run", "--debugger=dap", "--debugger-port=0", file)
       .withWorkDirectory(root)
+      .withEnvironment("ELIDE_DEBUGGER_METADATA", "1")
     return startServer(commandLine)
   }
 
-  override fun getServerReadyConfig(debugMode: DebugMode): ServerReadyConfig = ServerReadyConfig("127.0.0.1", port)
+  override fun getServerReadyConfig(debugMode: DebugMode): ServerReadyConfig = SERVER_READY
 
   override fun getDapParameters(): Map<String, Any> = mapOf("request" to "launch", "stopOnEntry" to false)
 
@@ -82,4 +81,15 @@ class ElideDapDescriptor(
 
   override fun isDebuggableFile(file: VirtualFile, project: Project): Boolean =
     ElideDapDescriptorFactory.debuggable(file, project)
+
+  internal companion object {
+    /**
+     * Waits for the record `ELIDE_DEBUGGER_METADATA` makes Elide print once it listens. Given a port, LSP4IJ would
+     * connect to it to see whether it is open, and Elide serves one client: the program would run to its end undebugged.
+     */
+    val SERVER_READY: ServerReadyConfig = ServerReadyConfig(
+      // matched from the start of the line, which the record opens with a record separator
+      NetworkAddressExtractor("\u001e" + $$"""ELIDE_DEBUGGER {"version":1,"event":"listening","mode":"dap","host":"${address}","port":${port}}"""),
+    )
+  }
 }
