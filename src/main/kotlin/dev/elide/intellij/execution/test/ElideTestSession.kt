@@ -24,6 +24,8 @@ import com.intellij.execution.testframework.sm.runner.events.TestSuiteFinishedEv
 import com.intellij.execution.testframework.sm.runner.events.TestSuiteStartedEvent
 import com.intellij.execution.testframework.sm.runner.events.TreeNodeEvent
 import dev.elide.intellij.Constants
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
 
 /** A test protocol bound to a single process and SM tree. */
 internal interface ElideTestOutputSession {
@@ -47,14 +49,18 @@ internal interface ElideTestOutputSession {
  * Every entry point is synchronised: standard output and standard error are drained by separate threads, and the
  * tree's event processor expects its events in stream order.
  */
-internal class ElideTestSession(private val processor: GeneralTestEventsProcessor) : ElideTestOutputSession {
+internal class ElideTestSession(
+  private val processor: GeneralTestEventsProcessor,
+  projectPath: String? = null,
+) : ElideTestOutputSession {
+  private val root = projectPath?.let { Path.of(it).toAbsolutePath().normalize() }
   private val parser = ElideTapParser()
 
   /** Tests announced by a `# start` comment that have not reported a result yet, keyed by start number. */
   private val running = LinkedHashMap<Int, TestNode>()
 
   /** Node id of every suite opened so far, keyed by the suite chain that names it. */
-  private val suites = LinkedHashMap<String, SuiteNode>()
+  private val suites = LinkedHashMap<Pair<String?, String>, SuiteNode>()
 
   /** Source of node ids for the tests and suites TAP does not number itself. */
   private var syntheticIds = 0
@@ -103,7 +109,7 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
 
   private fun accept(event: ElideTapEvent) {
     when (event) {
-      is ElideTapEvent.Started -> startTest(event.id, event.label)
+      is ElideTapEvent.Started -> startTest(event.id, event.label, event.identity)
 
       is ElideTapEvent.Output -> {
         val test = running[event.id]
@@ -122,11 +128,34 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
     }
   }
 
-  /** Put the test [label] names into the tree as running, and return its node. */
-  private fun startTest(startNumber: Int?, label: String): TestNode {
-    val path = label.split(SUITE_SEPARATOR)
-    val name = path.last()
-    val containers = path.subList(0, path.size - 1)
+  /** Test paths are relative to their workspace member, not necessarily the IDE project. */
+  private fun guestFile(identity: TapIdentity): String? {
+    val base = root ?: return null
+    val file = identity.file?.takeIf { it.isNotBlank() } ?: return null
+    return try {
+      val member = base.resolve(identity.member.orEmpty()).normalize()
+      val source = member.resolve(file).normalize()
+      if (!member.startsWith(base) || !source.startsWith(member)) null
+      else "file://${source.toString().replace('\\', '/')}"
+    } catch (_: InvalidPathException) {
+      null
+    }
+  }
+
+  private fun startTest(startNumber: Int?, label: String, identity: TapIdentity?): TestNode {
+    val guest = identity?.takeIf { it.engine == "js" || it.engine == "python" }
+    val containers = guest?.containers ?: label.split(SUITE_SEPARATOR).dropLast(1)
+    val name = guest?.name ?: label.substringAfterLast(SUITE_SEPARATOR)
+    val file = guest?.let(::guestFile)
+    val location = if (guest == null) testLocation(containers, name) else {
+      val line = guest.line?.takeIf { it > 0 }
+      val column = guest.column?.takeIf { it > 0 }
+      when {
+        file == null || line == null -> file
+        column == null -> "$file:$line"
+        else -> "$file:$line:$column"
+      }
+    }
 
     val nodeId = startNumber?.let { "$TEST_ID_PREFIX$it" } ?: "$TEST_ID_PREFIX!${++syntheticIds}"
     val node = TestNode(label, name, nodeId, System.nanoTime())
@@ -135,8 +164,8 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
       TestStartedEvent(
         /* name = */ name,
         /* id = */ nodeId,
-        /* parentId = */ openSuites(containers),
-        /* locationUrl = */ testLocation(containers, name),
+        /* parentId = */ openSuites(containers, file, guest != null),
+        /* locationUrl = */ location,
         /* metainfo = */ null,
         /* nodeType = */ null,
         /* nodeArgs = */ null,
@@ -149,12 +178,9 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
   }
 
   private fun report(result: ElideTapEvent.Result) {
-    // the `# start` comment states the label its result line will carry, which is the only thing binding the two;
-    // two tests may share a label, and taking the oldest pairs them up in the order they settle
-    val startNumber = running.entries.firstOrNull { it.value.label == result.label }?.key
-
-    // a result with no start of its own: the JVM feed reports a disabled or filtered test that way
-    val test = startNumber?.let(running::remove) ?: startTest(startNumber = null, label = result.label)
+    // Result numbers track completion order. Only a legacy stream needs the oldest matching label.
+    val startNumber = result.identity?.start ?: running.entries.firstOrNull { it.value.label == result.label }?.key
+    val test = startNumber?.let(running::remove) ?: startTest(null, result.label, result.identity)
 
     when (result.outcome) {
       ElideTestOutcome.PASSED -> Unit
@@ -194,11 +220,11 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
    * Suites stay open until the run ends. A suite is a display grouping here, not something the stream opens and
    * closes, so nothing has to guess when one is done and no interleaved test can close another's suite.
    */
-  private fun openSuites(containers: List<String>): String {
+  private fun openSuites(containers: List<String>, file: String?, guest: Boolean): String {
     var parentId = TreeNodeEvent.ROOT_NODE_ID
 
     for (depth in containers.indices) {
-      val chain = containers.subList(0, depth + 1).joinToString(SUITE_SEPARATOR)
+      val chain = file to containers.subList(0, depth + 1).joinToString(SUITE_SEPARATOR)
       val open = suites[chain]
       if (open != null) {
         parentId = open.nodeId
@@ -212,7 +238,7 @@ internal class ElideTestSession(private val processor: GeneralTestEventsProcesso
           /* name = */ name,
           /* id = */ nodeId,
           /* parentId = */ parentId,
-          /* locationUrl = */ suiteLocation(containers, depth),
+          /* locationUrl = */ if (guest) file else suiteLocation(containers, depth),
           /* metainfo = */ null,
           /* nodeType = */ null,
           /* nodeArgs = */ null,

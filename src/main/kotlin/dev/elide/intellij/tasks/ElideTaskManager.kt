@@ -83,7 +83,11 @@ class ElideTaskManager : ExternalSystemTaskManager<ElideExecutionSettings> {
         val instrumented = ElideAndroidTestParser.targets(arguments).isNotEmpty()
 
         try {
-          val environment = settings.env + ("ELIDE_PROGRESS" to "json")
+          val environment = buildMap {
+            putAll(settings.env)
+            put("ELIDE_PROGRESS", "json")
+            if (tap) put("ELIDE_TEST_METADATA", "1")
+          }
           elide(args = arguments.toTypedArray(), environment = environment) { line, stderr ->
             if (!stderr) {
               listener.onTaskOutput(id, line, ProcessOutputType.STDOUT)

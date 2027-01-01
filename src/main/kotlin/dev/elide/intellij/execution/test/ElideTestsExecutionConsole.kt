@@ -53,7 +53,7 @@ class ElideTestsExecutionConsole internal constructor(
    * exists once the UI has been built, and the root node has to know which execution it belongs to before the first
    * test arrives, or the Run window cannot tell this run's results from the previous one's.
    */
-  internal fun startSession(executionId: Long, androidTargets: List<String> = emptyList()): ElideTestOutputSession {
+  internal fun startSession(executionId: Long, androidTargets: List<String>, root: String?): ElideTestOutputSession {
     androidOutput = androidTargets.isNotEmpty()
     initUI()
 
@@ -72,7 +72,7 @@ class ElideTestsExecutionConsole internal constructor(
     processor.addEventsListener(resultsViewer)
     Disposer.register(this, processor)
 
-    return (if (androidOutput) ElideAndroidTestSession(processor, androidTargets) else ElideTestSession(processor)).also {
+    return (if (androidOutput) ElideAndroidTestSession(processor, androidTargets) else ElideTestSession(processor, root)).also {
       testSession = it
       it.start()
     }

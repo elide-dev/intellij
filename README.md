@@ -58,7 +58,8 @@ with source excerpts and navigable file locations. Structured CLI progress is de
 JSON. `elide build` reports to the **Build** tool window, other commands to the **Run** window.
 
 **Test results.** `elide test` configurations show a test tree with pass/fail/skip states, timings, output and
-jump-to-source.
+jump-to-source for JVM tests. JavaScript, TypeScript and Python nodes link to their source files when Elide
+provides test start metadata, and to the declaration when it includes a line number.
 
 **Coverage.** **Run with Coverage** adds `--coverage` and loads JaCoCo execution data or XML and LCOV reports into the
 IDE's coverage view, including runs started outside the IDE. Reports from multiple source sets merge into one suite;
