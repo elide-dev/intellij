@@ -18,3 +18,42 @@ class JavaScriptSettings {
   /// Edition the project declares. `elide project info` shows it; it does not change how code builds or runs.
   ecma: EcmaStandard = "stable"
 }
+
+/// A package an npm release-age limit does not apply to: its name, or its name and one exact version.
+typealias NpmReleaseAgeExclusion = String(isReleaseAgeExclusion(this))
+
+/// An npm package name, optionally followed by `@` and an exact version.
+const local releaseAgeExclusion: Regex =
+  Regex(#"(?:@[A-Za-z0-9._~-]+/)?[A-Za-z0-9._~-]+(?:@\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?)?"#)
+
+/// True when [value] names a package or one version of it; a range or pattern would exempt releases
+/// nobody has looked at.
+const local function isReleaseAgeExclusion(value: String): Boolean =
+  if (value.matches(releaseAgeExclusion)) true
+  else
+    throw("""
+      `minimumReleaseAgeExcludes` entry '\(value)' is not a package name or one exact version of a package.
+      Write `typescript` or `typescript@5.6.2`, one entry per version.
+      """)
+
+/// Resolution policy for the npm packages of a project. Nothing here adds a dependency.
+///
+/// ```
+/// dependencyResolution {
+///   npm {
+///     minimumReleaseAge = 14.d
+///     minimumReleaseAgeExcludes { "@types/node"; "typescript@5.6.2" }
+///   }
+/// }
+/// ```
+class NpmResolutionPolicy {
+  /// How long a version must have been published before an install selects it, directly or
+  /// transitively; a part of a minute counts as a whole one. Versions already in the lockfile stay. When
+  /// npm's own configuration sets a limit too, the longer one applies. A workspace member that sets
+  /// none takes the root's limit and exclusions.
+  minimumReleaseAge: Duration(isPositive)?
+
+  /// Packages [minimumReleaseAge] does not apply to, each a name or a name and one exact version. When
+  /// npm's own configuration sets a limit too, only what both exclude is exempt.
+  minimumReleaseAgeExcludes: Listing<NpmReleaseAgeExclusion>(isDistinct) = new {}
+}

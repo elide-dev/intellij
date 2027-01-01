@@ -28,6 +28,7 @@ import "kotlin.pkl" as _kotlin
 import "nativeimage.pkl" as _nativeImage
 import "opentelemetry.pkl" as _otel
 import "publishing.pkl" as _publishing
+import "python.pkl" as _python
 import "sources.pkl" as _srcs
 import "testing.pkl" as _testing
 import "toolchain.pkl" as _toolchain
@@ -543,10 +544,13 @@ dependencies: Listing<_deps.DependencyEntry>(_deps.isProjectListing(this, "depen
       """)
 }
 
-/// Resolution policy by provider; `maven` is the one defined.
+/// Resolution policy by provider.
 class DependencyResolution {
   /// Versions, repositories, exclusions and substitutions for Maven graphs.
   maven: _jvm.MavenResolutionPolicy = new {}
+
+  /// Minimum release age of the npm packages an install selects.
+  npm: _js.NpmResolutionPolicy = new {}
 }
 
 /// How dependencies resolve: policy, never a dependency.
@@ -618,6 +622,9 @@ kotlin: _kotlin.KotlinSettings? =
 
 /// JavaScript language settings.
 javascript: _js.JavaScriptSettings?
+
+/// Python language settings: editor and type-checker stubs.
+python: _python.PythonSettings = new {}
 
 /// Android settings: SDK, namespace, API levels and devices.
 android: _android.AndroidSettings?
